@@ -99,7 +99,10 @@ object AutoTests {
       override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
     try {
-      sm.registerListener(l, acc, SensorManager.SENSOR_DELAY_FASTEST, Handler(thread.looper))
+      val h = Handler(thread.looper)
+      // Fastest rate needs HIGH_SAMPLING_RATE_SENSORS on Android 12+; fall back to 200 Hz if refused.
+      val ok = runCatching { sm.registerListener(l, acc, SensorManager.SENSOR_DELAY_FASTEST, h) }.getOrDefault(false)
+      if (!ok) sm.registerListener(l, acc, 5000, h)
       delay(700)
       phase.set(1)
       v.vibrate(VibrationEffect.createOneShot(900, VibrationEffect.DEFAULT_AMPLITUDE))

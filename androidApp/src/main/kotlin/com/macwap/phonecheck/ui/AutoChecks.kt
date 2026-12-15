@@ -61,6 +61,8 @@ class QuickStep(val key: String, val title: String, val estimateMs: Long, val li
   /** What the step is doing right now, changes every second so the user sees it working. */
   var working by mutableStateOf("")
   var progress by mutableStateOf(0f)
+  /** Could not be confirmed automatically: it waits for a hand test, it is not a failure. */
+  var pending by mutableStateOf(false)
 }
 
 /**
@@ -87,6 +89,7 @@ object QuickCheck {
     QuickStep("gps", "GPS", 45000, listOf("Searching for satellites", "Waiting for a location fix")),
   )
   val done get() = steps.count { it.state == StepState.DONE }
+  val pendingCount get() = steps.count { it.state == StepState.DONE && it.pending }
   val current get() = steps.firstOrNull { it.state == StepState.RUN }
   /** Smooth overall progress of the quick check, 0..1. */
   val fraction get() = (steps.sumOf { if (it.state == StepState.DONE) 1.0 else it.progress.toDouble() } / steps.size).toFloat()
@@ -96,7 +99,7 @@ object QuickCheck {
     val app = context.applicationContext
     startedOnce = true
     running = true
-    steps.forEach { it.state = StepState.WAIT; it.status = null; it.detail = ""; it.working = ""; it.progress = 0f }
+    steps.forEach { it.state = StepState.WAIT; it.status = null; it.detail = ""; it.working = ""; it.progress = 0f; it.pending = false }
     job = scope.launch {
       try { runAll(app) } finally { withContext(Dispatchers.Main) { running = false } }
     }
@@ -109,7 +112,11 @@ object QuickCheck {
    * shows what is being checked and a moving bar. A fast step still stays on screen for a moment,
    * so the user can follow every test instead of seeing a blink.
    */
-  private suspend fun step(key: String, block: suspend (QuickStep) -> List<CheckItem>) = coroutineScope {
+  /**
+   * [handTest]: for tests a machine can only confirm, not deny (sound, vibration, sensors, GPS).
+   * A miss there is saved as nothing, and the step shows "pending" for the guided hand test.
+   */
+  private suspend fun step(key: String, handTest: Boolean = false, block: suspend (QuickStep) -> List<CheckItem>) = coroutineScope {
     val s = steps.first { it.key == key }
     val minMs = minOf(s.estimateMs, 2400L)
     val start = SystemClock.elapsedRealtime()
@@ -128,18 +135,23 @@ object QuickCheck {
         if (line != i) { i = line; s.working = s.lines[line] }
       }
     }
-    val items = runCatching { block(s) }.getOrElse { e ->
+    val all = runCatching { block(s) }.getOrElse { e ->
       if (e is kotlinx.coroutines.CancellationException) throw e
-      s.detail = "Could not run: ${e.message ?: e.javaClass.simpleName}"; emptyList()
+      emptyList()
     }
+    val items = if (handTest) all.filter { it.status == Status.PASS } else all
     val left = minMs - (SystemClock.elapsedRealtime() - start)
     if (left > 0) delay(left)
     ticker.cancel()
     s.progress = 1f
     items.forEach { Session.putAuto(it) }
-    items.firstOrNull()?.let { first ->
+    if (items.isEmpty() || (handTest && items.size < all.size)) {
+      s.pending = true
+      s.status = null
+      s.detail = "Pending: not confirmed automatically, test it by hand"
+    } else {
       s.status = items.maxByOrNull { it.status.rank }?.status
-      if (s.detail.isEmpty() || key == "gps") s.detail = first.summary
+      s.detail = items.first().summary
     }
     s.state = StepState.DONE
     delay(450) // a short pause so the result is seen before the next test starts
@@ -159,21 +171,21 @@ object QuickCheck {
     step("settings") { listOf(SettingsCheck.check(c)) }
     step("battery") { listOf(BatteryProbe.healthCheck(BatteryProbe.snapshot(c), BatteryProbe.designMah(c, ref))) }
     step("network") { listOf(connectivityCheck(c)) }
-    step("sensors") { listOf(AutoTests.sensors(c)) }
-    step("vibration") { listOf(AutoTests.vibration(c)) }
+    step("sensors", handTest = true) { listOf(AutoTests.sensors(c)) }
+    step("vibration", handTest = true) { listOf(AutoTests.vibration(c)) }
     val am = c.getSystemService(AudioManager::class.java)
     val music = am.getStreamVolume(AudioManager.STREAM_MUSIC)
     val call = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
     try {
       runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 7 / 10, 0) }
       runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0) }
-      step("speaker") { AutoTests.speakerAndMic(c) }
-      step("earpiece") { listOfNotNull(AutoTests.earpiece(c)) }
+      step("speaker", handTest = true) { AutoTests.speakerAndMic(c) }
+      step("earpiece", handTest = true) { listOfNotNull(AutoTests.earpiece(c)) }
     } finally {
       runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, music, 0) }
       runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, call, 0) }
     }
-    step("gps") { s ->
+    step("gps", handTest = true) { s ->
       listOf(LocationCheck.run(c) { p ->
         s.detail = "${p.seen} satellites seen, ${p.used} used, ${p.seconds} s"
         val f = (p.seconds / 45f).coerceAtMost(0.97f)

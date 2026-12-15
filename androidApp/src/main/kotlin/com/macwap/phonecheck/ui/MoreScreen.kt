@@ -251,7 +251,15 @@ private fun SensorsCard() {
           e.values.take(3).sumOf { abs(it).toDouble() }.toFloat() else e.values[0]
         lo[t] = minOf(lo[t] ?: v, v); hi[t] = maxOf(hi[t] ?: v, v)
         val spec = sensorSpecs.first { it.type == t }
-        if (ok[t] != true && ((hi[t]!! - lo[t]!!) > spec.threshold || (t == Sensor.TYPE_PRESSURE && v > 300f))) { ok[t] = true; saveResult() }
+        // Same rule as the quick check: a sensor that sends a valid reading works, no need to move the phone.
+        // Proximity and light only report when something changes, so a steady value is normal.
+        val alive = when (t) {
+          Sensor.TYPE_PROXIMITY -> v >= 0f && v <= e.sensor.maximumRange + 0.5f
+          Sensor.TYPE_LIGHT -> v >= 0f
+          Sensor.TYPE_PRESSURE -> v > 300f
+          else -> e.values.take(3).all { it.isFinite() } && (v > 0f || (hi[t]!! - lo[t]!!) > spec.threshold)
+        }
+        if (ok[t] != true && alive) { ok[t] = true; saveResult() }
         val now = SystemClock.uptimeMillis()
         if (now - (lastUi[t] ?: 0) > 150) {  // keep the UI light: about 6 updates a second per sensor
           lastUi[t] = now

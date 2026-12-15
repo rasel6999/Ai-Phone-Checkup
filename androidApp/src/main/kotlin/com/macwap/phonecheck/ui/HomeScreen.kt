@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -130,15 +131,26 @@ fun HomeScreen(go: (Screen) -> Unit) {
             Text(if (items.isEmpty()) "Ready to check" else easy.verdict.label,
               style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Text(Report.overallText(items), color = Palette.Sub, fontSize = 14.sp)
-            Text("${items.size} of ${CheckId.entries.size} tests done", color = Palette.Sub, fontSize = 13.sp)
+            val left = CheckId.entries.size - items.size
+            Text(
+              if (left == 0) "All ${CheckId.entries.size} tests done" else "${items.size} of ${CheckId.entries.size} tested · $left pending",
+              color = Palette.Sub, fontSize = 13.sp,
+            )
+            if (items.isNotEmpty() && left > 0 && !QuickCheck.running)
+              Text("Result so far, final after all tests", color = Palette.Sub, fontSize = 12.sp)
           }
         }
         AnimatedVisibility(QuickCheck.running, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
           QuickCheck.current?.let { NowTesting(it) }
         }
         Spacer(Modifier.height(14.dp))
+        val pendingIds = CheckId.entries.count { Session.results[it] == null }
         if (QuickCheck.running) {
           SoftButton("Stop quick check", Modifier.fillMaxWidth(), icon = Icons.Rounded.Stop) { QuickCheck.stop() }
+        } else if (QuickCheck.startedOnce && pendingIds > 0) {
+          MainButton("Test the rest one by one ($pendingIds)", icon = Icons.Rounded.TouchApp) { Guide.start(); go(Screen.GUIDE) }
+          Spacer(Modifier.height(8.dp))
+          SoftButton("Run quick check again", Modifier.fillMaxWidth(), icon = Icons.Rounded.Refresh) { QuickCheck.start(context); showSteps = true }
         } else {
           MainButton(if (QuickCheck.startedOnce) "Run quick check again" else "Run quick check", icon = Icons.Rounded.Refresh) {
             QuickCheck.start(context); showSteps = true
@@ -147,7 +159,11 @@ fun HomeScreen(go: (Screen) -> Unit) {
         if (QuickCheck.startedOnce) {
           Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable { showSteps = !showSteps }.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("Quick check ${QuickCheck.done}/${QuickCheck.steps.size}", color = Palette.Sub, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            val p = QuickCheck.pendingCount
+            Text(
+              "Automatic: ${QuickCheck.done - p} of ${QuickCheck.steps.size} done" + if (p > 0) " · $p pending" else "",
+              color = Palette.Sub, fontSize = 14.sp, modifier = Modifier.weight(1f),
+            )
             Icon(if (showSteps) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = Palette.Sub)
           }
           AnimatedVisibility(showSteps) {
@@ -174,7 +190,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
         NavLine("Full device details", "Chip, RAM, storage, cameras, network, build", Icons.Rounded.Info, Tint.Identity) { go(Screen.DETAILS) }
         NavLine("Shop reference database", "Save original phones to compare against", Icons.Rounded.Storage, Tint.Display) { go(Screen.REFERENCE) }
         NavLine("New check", "Clear all results for the next phone", Icons.Rounded.Refresh, Tint.Sound, divider = false) {
-          QuickCheck.stop(); Session.clear()
+          QuickCheck.stop(); Session.clear(); Guide.queue.clear()
         }
       }
     }
@@ -231,7 +247,7 @@ private fun NowTesting(s: QuickStep) {
 private fun StepRow(s: QuickStep) {
   val alpha by animateFloatAsState(if (s.state == StepState.WAIT) 0.45f else 1f, tween(400), label = "alpha")
   Row(Modifier.fillMaxWidth().alpha(alpha).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-    IconTile(stepIcon(s.key), s.status?.color() ?: if (s.state == StepState.RUN) Palette.Blue else Palette.Sub, 32)
+    IconTile(stepIcon(s.key), s.status?.color() ?: if (s.state == StepState.RUN || s.pending) Palette.Blue else Palette.Sub, 32)
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
       Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
       AnimatedVisibility(s.state == StepState.DONE && s.detail.isNotEmpty(), enter = fadeIn() + expandVertically()) {
@@ -240,6 +256,7 @@ private fun StepRow(s: QuickStep) {
     }
     when {
       s.state == StepState.RUN -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Blue)
+      s.pending -> Text("Pending", color = Palette.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
       s.status != null -> Icon(s.status!!.icon(), null, tint = s.status!!.color(), modifier = Modifier.size(20.dp))
       s.state == StepState.DONE -> Icon(Icons.Rounded.Info, null, tint = Palette.Sub, modifier = Modifier.size(20.dp))
       else -> Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.Line))

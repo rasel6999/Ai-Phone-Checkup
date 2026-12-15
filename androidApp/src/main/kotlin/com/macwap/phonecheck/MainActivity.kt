@@ -32,6 +32,7 @@ import com.macwap.phonecheck.ui.BatteryScreen
 import com.macwap.phonecheck.ui.DetailsScreen
 import com.macwap.phonecheck.ui.DisplayScreen
 import com.macwap.phonecheck.ui.HomeScreen
+import com.macwap.phonecheck.ui.GuideScreen
 import com.macwap.phonecheck.ui.IdentityScreen
 import com.macwap.phonecheck.ui.MoreScreen
 import com.macwap.phonecheck.ui.Palette
@@ -40,7 +41,7 @@ import com.macwap.phonecheck.ui.ReferenceScreen
 import com.macwap.phonecheck.ui.ReportScreen
 import com.macwap.phonecheck.ui.SoundScreen
 
-enum class Screen { WELCOME, HOME, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE }
+enum class Screen { WELCOME, HOME, GUIDE, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE }
 
 /** Volume and media keys go to whichever test is listening. */
 object KeyBus {
@@ -102,6 +103,7 @@ private fun App(activity: MainActivity) {
       when (screen) {
         Screen.WELCOME -> PermissionScreen { stack.clear(); stack.add(Screen.HOME) }
         Screen.HOME -> HomeScreen(go)
+        Screen.GUIDE -> GuideScreen(go, back)
         Screen.IDENTITY -> IdentityScreen(back)
         Screen.DISPLAY -> DisplayScreen(activity, back)
         Screen.BATTERY -> BatteryScreen(activity, back)
