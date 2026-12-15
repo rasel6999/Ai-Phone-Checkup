@@ -24,7 +24,11 @@ import com.macwap.phonecheck.check.AutoTests
 import com.macwap.phonecheck.check.CheckItem
 import com.macwap.phonecheck.check.LocationCheck
 import com.macwap.phonecheck.check.SettingsCheck
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -50,10 +54,13 @@ fun isOnline(context: Context): Boolean {
 
 /** One line of the quick check list. */
 enum class StepState { WAIT, RUN, DONE }
-class QuickStep(val key: String, val title: String) {
+class QuickStep(val key: String, val title: String, val estimateMs: Long, val lines: List<String>) {
   var state by mutableStateOf(StepState.WAIT)
   var status by mutableStateOf<Status?>(null)
   var detail by mutableStateOf("")
+  /** What the step is doing right now, changes every second so the user sees it working. */
+  var working by mutableStateOf("")
+  var progress by mutableStateOf(0f)
 }
 
 /**
@@ -67,26 +74,29 @@ object QuickCheck {
   var startedOnce = false; private set
 
   val steps = listOf(
-    QuickStep("identity", "Official device"),
-    QuickStep("software", "Software and root"),
-    QuickStep("hardware", "Hardware matches model"),
-    QuickStep("settings", "Security and settings"),
-    QuickStep("battery", "Battery health"),
-    QuickStep("network", "SIM, Wi-Fi, Bluetooth"),
-    QuickStep("sensors", "Sensors"),
-    QuickStep("vibration", "Vibration"),
-    QuickStep("speaker", "Loudspeaker and mic"),
-    QuickStep("earpiece", "Earpiece"),
-    QuickStep("gps", "GPS"),
+    QuickStep("identity", "Official device", 4200, listOf("Asking the secure chip to sign its state", "Checking Google's certificate chain", "Checking the bootloader lock", "Checking the system is untouched")),
+    QuickStep("software", "Software and root", 2600, listOf("Looking for root apps", "Checking system files", "Reading the Android build")),
+    QuickStep("hardware", "Hardware matches model", 2600, listOf("Reading chip, RAM and storage", "Comparing with the original model")),
+    QuickStep("settings", "Security and settings", 2800, listOf("Checking screen lock and admin apps", "Checking developer options", "Checking location, time and encryption")),
+    QuickStep("battery", "Battery health", 2600, listOf("Reading battery capacity", "Comparing with the design capacity", "Checking temperature and voltage")),
+    QuickStep("network", "SIM, Wi-Fi, Bluetooth", 2600, listOf("Reading SIM slots", "Checking Wi-Fi and Bluetooth", "Checking NFC")),
+    QuickStep("sensors", "Sensors", 3000, listOf("Reading accelerometer and gyroscope", "Reading compass and light sensor", "Checking proximity sensor")),
+    QuickStep("vibration", "Vibration", 3000, listOf("Keep the phone on the table", "Feeling the vibration motor")),
+    QuickStep("speaker", "Loudspeaker and mic", 3500, listOf("Playing a tone on the loudspeaker", "Listening with the microphone", "Measuring the sound")),
+    QuickStep("earpiece", "Earpiece", 3500, listOf("Playing a tone on the earpiece", "Listening with the microphone")),
+    QuickStep("gps", "GPS", 45000, listOf("Searching for satellites", "Waiting for a location fix")),
   )
   val done get() = steps.count { it.state == StepState.DONE }
+  val current get() = steps.firstOrNull { it.state == StepState.RUN }
+  /** Smooth overall progress of the quick check, 0..1. */
+  val fraction get() = (steps.sumOf { if (it.state == StepState.DONE) 1.0 else it.progress.toDouble() } / steps.size).toFloat()
 
   fun start(context: Context) {
     if (running) return
     val app = context.applicationContext
     startedOnce = true
     running = true
-    steps.forEach { it.state = StepState.WAIT; it.status = null; it.detail = "" }
+    steps.forEach { it.state = StepState.WAIT; it.status = null; it.detail = ""; it.working = ""; it.progress = 0f }
     job = scope.launch {
       try { runAll(app) } finally { withContext(Dispatchers.Main) { running = false } }
     }
@@ -94,19 +104,45 @@ object QuickCheck {
 
   fun stop() { job?.cancel() }
 
-  private suspend fun step(key: String, block: suspend (QuickStep) -> List<CheckItem>) {
+  /**
+   * Runs one step at a calm pace: the real work runs at once on a background thread, while the screen
+   * shows what is being checked and a moving bar. A fast step still stays on screen for a moment,
+   * so the user can follow every test instead of seeing a blink.
+   */
+  private suspend fun step(key: String, block: suspend (QuickStep) -> List<CheckItem>) = coroutineScope {
     val s = steps.first { it.key == key }
+    val minMs = minOf(s.estimateMs, 2400L)
+    val start = SystemClock.elapsedRealtime()
+    s.working = s.lines.first()
+    s.progress = 0f
     s.state = StepState.RUN
+    val ticker = launch {
+      var i = 0
+      while (isActive) {
+        delay(120)
+        val t = SystemClock.elapsedRealtime() - start
+        // Eases toward 95 % over the expected time, never claims done before it is.
+        val eased = 0.95f * (1f - Math.exp(-2.2 * t / s.estimateMs).toFloat())
+        if (eased > s.progress) s.progress = eased
+        val line = ((t / 1100L).toInt()) % s.lines.size
+        if (line != i) { i = line; s.working = s.lines[line] }
+      }
+    }
     val items = runCatching { block(s) }.getOrElse { e ->
       if (e is kotlinx.coroutines.CancellationException) throw e
       s.detail = "Could not run: ${e.message ?: e.javaClass.simpleName}"; emptyList()
     }
+    val left = minMs - (SystemClock.elapsedRealtime() - start)
+    if (left > 0) delay(left)
+    ticker.cancel()
+    s.progress = 1f
     items.forEach { Session.putAuto(it) }
     items.firstOrNull()?.let { first ->
       s.status = items.maxByOrNull { it.status.rank }?.status
       if (s.detail.isEmpty() || key == "gps") s.detail = first.summary
     }
     s.state = StepState.DONE
+    delay(450) // a short pause so the result is seen before the next test starts
   }
 
   private suspend fun runAll(c: Context) {
@@ -138,7 +174,11 @@ object QuickCheck {
       runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, call, 0) }
     }
     step("gps") { s ->
-      listOf(LocationCheck.run(c) { p -> s.detail = "${p.seen} satellites seen, ${p.seconds} s" })
+      listOf(LocationCheck.run(c) { p ->
+        s.detail = "${p.seen} satellites seen, ${p.used} used, ${p.seconds} s"
+        val f = (p.seconds / 45f).coerceAtMost(0.97f)
+        if (f > s.progress) s.progress = f
+      })
     }
   }
 }

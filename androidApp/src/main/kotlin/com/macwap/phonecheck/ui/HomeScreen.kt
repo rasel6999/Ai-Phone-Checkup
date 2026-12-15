@@ -1,7 +1,21 @@
 package com.macwap.phonecheck.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -108,13 +122,19 @@ fun HomeScreen(go: (Screen) -> Unit) {
       Card {
         val easy = EasySummary.make(items)
         Row(verticalAlignment = Alignment.CenterVertically) {
-          ProgressRing(items.size, CheckId.entries.size, if (items.isEmpty()) Palette.Blue else Session.overall().color())
+          ProgressRing(
+            if (QuickCheck.running) QuickCheck.fraction else items.size / CheckId.entries.size.toFloat(),
+            if (items.isEmpty() || QuickCheck.running) Palette.Blue else Session.overall().color(),
+          )
           Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(if (items.isEmpty()) "Ready to check" else easy.verdict.label,
               style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Text(Report.overallText(items), color = Palette.Sub, fontSize = 14.sp)
             Text("${items.size} of ${CheckId.entries.size} tests done", color = Palette.Sub, fontSize = 13.sp)
           }
+        }
+        AnimatedVisibility(QuickCheck.running, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+          QuickCheck.current?.let { NowTesting(it) }
         }
         Spacer(Modifier.height(14.dp))
         if (QuickCheck.running) {
@@ -163,8 +183,8 @@ fun HomeScreen(go: (Screen) -> Unit) {
 }
 
 @Composable
-private fun ProgressRing(done: Int, total: Int, color: Color) {
-  val p by animateFloatAsState(if (total == 0) 0f else done / total.toFloat(), tween(600), label = "ring")
+private fun ProgressRing(fraction: Float, color: Color) {
+  val p by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(700), label = "ring")
   Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
     Canvas(Modifier.size(68.dp)) {
       val w = 7.dp.toPx()
@@ -175,13 +195,48 @@ private fun ProgressRing(done: Int, total: Int, color: Color) {
   }
 }
 
+/** The big "now testing" panel: pulsing icon, what is happening right now, and a moving bar. */
+@Composable
+private fun NowTesting(s: QuickStep) {
+  val pulse = rememberInfiniteTransition(label = "pulse")
+  val scale by pulse.animateFloat(0.9f, 1.08f, infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "scale")
+  val glow by pulse.animateFloat(0.15f, 0.4f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "glow")
+  val bar by animateFloatAsState(s.progress, tween(400), label = "bar")
+  val index = QuickCheck.steps.indexOf(s) + 1
+  Column(
+    Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(Palette.CardHigh).padding(14.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).scale(scale).clip(RoundedCornerShape(28.dp)).background(Palette.Blue.copy(alpha = glow)))
+        Icon(stepIcon(s.key), null, tint = Palette.Blue, modifier = Modifier.size(28.dp).scale(scale))
+      }
+      Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Text("Test $index of ${QuickCheck.steps.size}", color = Palette.Sub, fontSize = 12.sp)
+        Text(s.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        AnimatedContent(
+          targetState = if (s.key == "gps" && s.detail.isNotEmpty()) s.detail else s.working,
+          transitionSpec = { (fadeIn(tween(300)) + slideInVertically { it / 2 }) togetherWith fadeOut(tween(200)) },
+          label = "line",
+        ) { line -> Text(line, color = Palette.Sub, fontSize = 13.sp, maxLines = 2) }
+      }
+    }
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.Line)) {
+      Box(Modifier.fillMaxWidth(bar).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.Blue))
+    }
+  }
+}
+
 @Composable
 private fun StepRow(s: QuickStep) {
-  Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+  val alpha by animateFloatAsState(if (s.state == StepState.WAIT) 0.45f else 1f, tween(400), label = "alpha")
+  Row(Modifier.fillMaxWidth().alpha(alpha).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     IconTile(stepIcon(s.key), s.status?.color() ?: if (s.state == StepState.RUN) Palette.Blue else Palette.Sub, 32)
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
       Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-      if (s.detail.isNotEmpty()) Text(s.detail, color = Palette.Sub, fontSize = 12.sp, maxLines = 2)
+      AnimatedVisibility(s.state == StepState.DONE && s.detail.isNotEmpty(), enter = fadeIn() + expandVertically()) {
+        Text(s.detail, color = Palette.Sub, fontSize = 12.sp, maxLines = 2)
+      }
     }
     when {
       s.state == StepState.RUN -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Blue)
