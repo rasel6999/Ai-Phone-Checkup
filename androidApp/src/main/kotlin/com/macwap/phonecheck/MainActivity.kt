@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.macwap.phonecheck.ui.AiScreen
 import com.macwap.phonecheck.ui.BatteryScreen
 import com.macwap.phonecheck.ui.DetailsScreen
 import com.macwap.phonecheck.ui.DisplayScreen

@@ -47,7 +47,7 @@ object DisplayProbe {
 
   fun facts(context: Context): DisplayFacts {
     val im = context.getSystemService(InputManager::class.java)
-    val touch = im.inputDeviceIds.mapNotNull { im.getInputDevice(it) }
+    val touch = im.inputDeviceIds.toList().mapNotNull { im.getInputDevice(it) }
       .filter { it.supportsSource(InputDevice.SOURCE_TOUCHSCREEN) }
       .map { it.name }
       .distinct()
