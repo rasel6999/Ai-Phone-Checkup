@@ -24,6 +24,7 @@ enum class CheckId(val title: String, val group: String) {
   SOFTWARE("Software and root", "Identity"),
   IMEI("IMEI", "Identity"),
   HARDWARE("Hardware matches model", "Identity"),
+  SETTINGS("Security and settings", "Identity"),
   SCREEN("Screen original", "Display"),
   TOUCH("Touch grid", "Display"),
   MULTITOUCH("Multi-touch", "Display"),
@@ -45,6 +46,7 @@ enum class CheckId(val title: String, val group: String) {
   BUTTONS("Buttons", "Other"),
   SENSORS("Sensors", "Other"),
   CONNECTIVITY("SIM, Wi-Fi, Bluetooth, NFC", "Other"),
+  LOCATION("GPS and location", "Other"),
 }
 
 /** Results of the current check. Lives for the whole process so screens can come and go. */
@@ -53,16 +55,22 @@ object Session {
   var imei: String = ""
   var startedAt: Long = System.currentTimeMillis()
 
-  fun put(item: CheckItem) { results[item.id] = item }
+  fun put(item: CheckItem) { results[item.id] = item; autoIds -= item.id }
 
   fun put(id: CheckId, status: Status, summary: String, details: List<String> = emptyList()) =
     put(CheckItem(id, status, summary, details))
 
   fun clear() {
     results.clear()
+    autoIds.clear()
     imei = ""
     startedAt = System.currentTimeMillis()
   }
+
+  /** Saves an automatic result unless the user already gave one by hand. */
+  fun putAuto(item: CheckItem) { if (results[item.id] == null || item.id in autoIds) { results[item.id] = item; autoIds += item.id } }
+  private val autoIds = mutableSetOf<CheckId>()
+  fun manual(id: CheckId) { autoIds -= id }
 
   fun overall(): Status = results.values.maxByOrNull { it.status.rank }?.status ?: Status.INFO
 }

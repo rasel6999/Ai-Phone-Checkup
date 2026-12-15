@@ -49,6 +49,8 @@ object EasySummary {
       CheckId.BUTTONS -> "Some buttons do not work."
       CheckId.SENSORS -> "Some sensors do not work."
       CheckId.CONNECTIVITY -> "Problem with SIM, Wi-Fi or Bluetooth."
+      CheckId.SETTINGS -> if (bad) "A management or lock app is active on the phone. Ask the seller to remove it." else "Some settings need attention before you buy (lock, accounts or developer options)."
+      CheckId.LOCATION -> "GPS did not find satellites."
     }
   }
 

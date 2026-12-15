@@ -35,6 +35,16 @@ import com.macwap.phonecheck.check.CheckId
 import com.macwap.phonecheck.check.Session
 import com.macwap.phonecheck.report.EasySummary
 import com.macwap.phonecheck.report.Report
+import com.macwap.phonecheck.report.ReportPdf
+import com.macwap.phonecheck.data.History
+import android.os.Build
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -77,7 +87,18 @@ fun ReportScreen(back: () -> Unit) {
         OutlinedTextField(shop, { shop = it; AppState.setShopName(context, it) }, label = { Text("Shop name on report") },
           singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         Spacer(Modifier.height(10.dp))
-        MainButton("Share full report") { Report.share(context, Report.fullText(shop), "Phone check report") }
+        var saved by remember { mutableStateOf(false) }
+        MainButton(if (saved) "Saved in history" else "Save to history", enabled = items.isNotEmpty(), icon = Icons.Rounded.Save) {
+          History.saveCurrent(context, shop); saved = true
+        }
+        ReportActions(
+          title = "AI Phone Checkup report",
+          text = { Report.fullText(shop) },
+          qrText = { Report.qrText(shop) },
+          fileName = "phone-check-${Build.MODEL.replace(Regex("[^A-Za-z0-9-]"), "_")}.pdf",
+          enabled = items.isNotEmpty(),
+          beforeSend = { History.saveCurrent(context, shop); saved = true },
+        )
       }
     }
     if (items.isNotEmpty()) {
@@ -90,5 +111,36 @@ fun ReportScreen(back: () -> Unit) {
       }
     }
     item { Spacer(Modifier.height(24.dp)) }
+  }
+}
+
+/** Share as PDF, print, or share as plain text. The PDF is made on a background thread. */
+@Composable
+fun ReportActions(
+  title: String,
+  text: () -> String,
+  qrText: () -> String?,
+  fileName: String,
+  enabled: Boolean = true,
+  beforeSend: () -> Unit = {},
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var busy by remember { mutableStateOf(false) }
+  fun pdf(then: (java.io.File) -> Unit) {
+    if (busy) return
+    busy = true
+    beforeSend()
+    val t = text(); val q = qrText()
+    scope.launch {
+      val f = withContext(Dispatchers.Default) { runCatching { ReportPdf.build(context, title, t, q, fileName) }.getOrNull() }
+      busy = false
+      f?.let(then)
+    }
+  }
+  ButtonRow {
+    SoftButton("PDF", Modifier.weight(1f), enabled = enabled && !busy, icon = Icons.Rounded.PictureAsPdf) { pdf { ReportPdf.share(context, it) } }
+    SoftButton("Print", Modifier.weight(1f), enabled = enabled && !busy, icon = Icons.Rounded.Print) { pdf { ReportPdf.print(context, it, title) } }
+    SoftButton("Text", Modifier.weight(1f), enabled = enabled, icon = Icons.Rounded.Share) { beforeSend(); Report.share(context, text(), title) }
   }
 }

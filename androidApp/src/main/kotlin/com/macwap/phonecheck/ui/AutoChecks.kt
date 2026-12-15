@@ -16,7 +16,19 @@ import com.macwap.phonecheck.check.DeviceInfo
 import com.macwap.phonecheck.check.Session
 import com.macwap.phonecheck.check.Status
 import com.macwap.phonecheck.data.DeviceDb
+import android.media.AudioManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.macwap.phonecheck.check.AutoTests
+import com.macwap.phonecheck.check.CheckItem
+import com.macwap.phonecheck.check.LocationCheck
+import com.macwap.phonecheck.check.SettingsCheck
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object AppState {
@@ -36,18 +48,99 @@ fun isOnline(context: Context): Boolean {
   return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
-/** Runs every check that needs no help from the user. */
-suspend fun runAutoChecks(context: Context) = withContext(Dispatchers.Default) {
-  val db = AppState.db(context)
-  val ref = db.forThisPhone()
-  val att = withContext(Dispatchers.IO) { Attestation.run(context, isOnline(context)) }
-  AppState.attestation = att
-  Session.put(Attestation.verdict(att))
-  Session.put(DeviceInfo.softwareCheck(context))
-  Session.put(DeviceInfo.hardwareCheck(context, ref, att.model))
-  val snap = BatteryProbe.snapshot(context)
-  Session.put(BatteryProbe.healthCheck(snap, BatteryProbe.designMah(context, ref)))
-  Session.put(connectivityCheck(context))
+/** One line of the quick check list. */
+enum class StepState { WAIT, RUN, DONE }
+class QuickStep(val key: String, val title: String) {
+  var state by mutableStateOf(StepState.WAIT)
+  var status by mutableStateOf<Status?>(null)
+  var detail by mutableStateOf("")
+}
+
+/**
+ * The quick check: everything the phone can judge by itself, one after another on background threads.
+ * It lives outside the screens, so it keeps running while the user opens other pages.
+ */
+object QuickCheck {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private var job: Job? = null
+  var running by mutableStateOf(false); private set
+  var startedOnce = false; private set
+
+  val steps = listOf(
+    QuickStep("identity", "Official device"),
+    QuickStep("software", "Software and root"),
+    QuickStep("hardware", "Hardware matches model"),
+    QuickStep("settings", "Security and settings"),
+    QuickStep("battery", "Battery health"),
+    QuickStep("network", "SIM, Wi-Fi, Bluetooth"),
+    QuickStep("sensors", "Sensors"),
+    QuickStep("vibration", "Vibration"),
+    QuickStep("speaker", "Loudspeaker and mic"),
+    QuickStep("earpiece", "Earpiece"),
+    QuickStep("gps", "GPS"),
+  )
+  val done get() = steps.count { it.state == StepState.DONE }
+
+  fun start(context: Context) {
+    if (running) return
+    val app = context.applicationContext
+    startedOnce = true
+    running = true
+    steps.forEach { it.state = StepState.WAIT; it.status = null; it.detail = "" }
+    job = scope.launch {
+      try { runAll(app) } finally { withContext(Dispatchers.Main) { running = false } }
+    }
+  }
+
+  fun stop() { job?.cancel() }
+
+  private suspend fun step(key: String, block: suspend (QuickStep) -> List<CheckItem>) {
+    val s = steps.first { it.key == key }
+    s.state = StepState.RUN
+    val items = runCatching { block(s) }.getOrElse { e ->
+      if (e is kotlinx.coroutines.CancellationException) throw e
+      s.detail = "Could not run: ${e.message ?: e.javaClass.simpleName}"; emptyList()
+    }
+    items.forEach { Session.putAuto(it) }
+    items.firstOrNull()?.let { first ->
+      s.status = items.maxByOrNull { it.status.rank }?.status
+      if (s.detail.isEmpty() || key == "gps") s.detail = first.summary
+    }
+    s.state = StepState.DONE
+  }
+
+  private suspend fun runAll(c: Context) {
+    val db = AppState.db(c)
+    val ref = db.forThisPhone()
+    var att: Attestation.Result? = null
+    step("identity") {
+      val a = withContext(Dispatchers.IO) { Attestation.run(c, isOnline(c)) }
+      att = a; AppState.attestation = a
+      listOf(Attestation.verdict(a))
+    }
+    step("software") { listOf(DeviceInfo.softwareCheck(c)) }
+    step("hardware") { listOf(DeviceInfo.hardwareCheck(c, ref, att?.model)) }
+    step("settings") { listOf(SettingsCheck.check(c)) }
+    step("battery") { listOf(BatteryProbe.healthCheck(BatteryProbe.snapshot(c), BatteryProbe.designMah(c, ref))) }
+    step("network") { listOf(connectivityCheck(c)) }
+    step("sensors") { listOf(AutoTests.sensors(c)) }
+    step("vibration") { listOf(AutoTests.vibration(c)) }
+    val am = c.getSystemService(AudioManager::class.java)
+    val music = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val call = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
+    try {
+      runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 7 / 10, 0) }
+      runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0) }
+      step("speaker") { AutoTests.speakerAndMic(c) }
+      step("earpiece") { listOfNotNull(AutoTests.earpiece(c)) }
+    } finally {
+      runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, music, 0) }
+      runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, call, 0) }
+    }
+    step("gps") { s ->
+      listOf(LocationCheck.run(c) { p -> s.detail = "${p.seen} satellites seen, ${p.seconds} s" })
+    }
+  }
 }
 
 fun connectivityCheck(context: Context): com.macwap.phonecheck.check.CheckItem {

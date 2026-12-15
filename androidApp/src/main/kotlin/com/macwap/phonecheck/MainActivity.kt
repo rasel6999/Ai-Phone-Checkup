@@ -25,6 +25,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.macwap.phonecheck.ui.AiScreen
+import com.macwap.phonecheck.ui.HistoryScreen
+import com.macwap.phonecheck.ui.PermissionScreen
+import com.macwap.phonecheck.ui.Setup
 import com.macwap.phonecheck.ui.BatteryScreen
 import com.macwap.phonecheck.ui.DetailsScreen
 import com.macwap.phonecheck.ui.DisplayScreen
@@ -37,7 +40,7 @@ import com.macwap.phonecheck.ui.ReferenceScreen
 import com.macwap.phonecheck.ui.ReportScreen
 import com.macwap.phonecheck.ui.SoundScreen
 
-enum class Screen { HOME, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, REFERENCE }
+enum class Screen { WELCOME, HOME, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE }
 
 /** Volume and media keys go to whichever test is listening. */
 object KeyBus {
@@ -81,7 +84,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun App(activity: MainActivity) {
-  val stack = remember { mutableStateListOf(Screen.HOME) }
+  val stack = remember { mutableStateListOf(if (Setup.done(activity)) Screen.HOME else Screen.WELCOME) }
   val go: (Screen) -> Unit = { stack.add(it) }
   val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
   BackHandler(enabled = stack.size > 1) { back() }
@@ -97,6 +100,7 @@ private fun App(activity: MainActivity) {
       label = "nav",
     ) { screen ->
       when (screen) {
+        Screen.WELCOME -> PermissionScreen { stack.clear(); stack.add(Screen.HOME) }
         Screen.HOME -> HomeScreen(go)
         Screen.IDENTITY -> IdentityScreen(back)
         Screen.DISPLAY -> DisplayScreen(activity, back)
@@ -106,6 +110,7 @@ private fun App(activity: MainActivity) {
         Screen.DETAILS -> DetailsScreen(back)
         Screen.REPORT -> ReportScreen(back)
         Screen.AI -> AiScreen(back)
+        Screen.HISTORY -> HistoryScreen(back)
         Screen.REFERENCE -> ReferenceScreen(back)
       }
     }

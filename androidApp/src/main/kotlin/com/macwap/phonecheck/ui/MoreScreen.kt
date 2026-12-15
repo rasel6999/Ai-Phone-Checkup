@@ -54,6 +54,11 @@ import com.macwap.phonecheck.check.CheckId
 import com.macwap.phonecheck.check.DeviceInfo
 import com.macwap.phonecheck.check.Session
 import com.macwap.phonecheck.check.Status
+import com.macwap.phonecheck.check.LocationCheck
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GpsFixed
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 
@@ -137,6 +142,7 @@ fun MoreScreen(back: () -> Unit) {
     }
     item { ButtonsCard() }
     item { SensorsCard() }
+    item { GpsCard() }
     item {
       Card {
         ResultRow(CheckId.CONNECTIVITY)
@@ -268,5 +274,31 @@ private fun SensorsCard() {
     }
     val missing = sensorSpecs.filter { s -> present.none { it.first.type == s.type } }
     if (missing.isNotEmpty()) Note("Not in this phone: ${missing.joinToString { it.name }}")
+  }
+}
+
+
+@Composable
+private fun GpsCard() {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var busy by remember { mutableStateOf(false) }
+  var progress by remember { mutableStateOf("") }
+  Card {
+    ResultRow(CheckId.LOCATION)
+    if (busy && progress.isNotEmpty()) Note(progress)
+    SoftButton(if (busy) "Searching for satellites…" else "Test GPS", Modifier.fillMaxWidth(), icon = Icons.Rounded.GpsFixed) {
+      if (busy) return@SoftButton
+      busy = true
+      progress = ""
+      scope.launch {
+        val r = LocationCheck.run(context, 45) { p ->
+          progress = "${p.seconds}s: ${p.seen} satellites seen, ${p.used} used" + if (p.fix) ", location found" else ""
+        }
+        Session.put(r)
+        busy = false
+      }
+    }
+    Note("Works best near a window or outside. Needs location turned on.")
   }
 }

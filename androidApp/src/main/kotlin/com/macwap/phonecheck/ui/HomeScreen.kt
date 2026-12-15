@@ -1,6 +1,10 @@
 package com.macwap.phonecheck.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,18 +18,41 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,78 +60,146 @@ import androidx.compose.ui.unit.sp
 import com.macwap.phonecheck.Screen
 import com.macwap.phonecheck.check.CheckId
 import com.macwap.phonecheck.check.Session
-import com.macwap.phonecheck.check.Status
+import com.macwap.phonecheck.report.EasySummary
 import com.macwap.phonecheck.report.Report
-import kotlinx.coroutines.launch
 
-private data class Section(val screen: Screen, val title: String, val hint: String, val ids: List<CheckId>)
+private data class Section(val screen: Screen, val title: String, val hint: String, val icon: ImageVector, val tint: Color, val ids: List<CheckId>)
 
 private val sections = listOf(
-  Section(Screen.IDENTITY, "Identity", "Official device, root, IMEI, clone check",
-    listOf(CheckId.IDENTITY, CheckId.SOFTWARE, CheckId.IMEI, CheckId.HARDWARE)),
-  Section(Screen.DISPLAY, "Display", "Original screen, touch, pixels, fingerprint",
+  Section(Screen.IDENTITY, "Identity and security", "Official device, root, IMEI, clone, locks", Icons.Rounded.VerifiedUser, Tint.Identity,
+    listOf(CheckId.IDENTITY, CheckId.SOFTWARE, CheckId.IMEI, CheckId.HARDWARE, CheckId.SETTINGS)),
+  Section(Screen.DISPLAY, "Display", "Original screen, touch, pixels, fingerprint", Icons.Rounded.Smartphone, Tint.Display,
     listOf(CheckId.SCREEN, CheckId.TOUCH, CheckId.MULTITOUCH, CheckId.COLORS, CheckId.FINGERPRINT)),
-  Section(Screen.BATTERY, "Battery", "Health, copy battery, load test, charging",
+  Section(Screen.BATTERY, "Battery", "Health, copy battery, load test, charging", Icons.Rounded.BatteryChargingFull, Tint.Battery,
     listOf(CheckId.BATTERY, CheckId.LOAD, CheckId.CHARGING)),
-  Section(Screen.SOUND, "Sound", "Speaker, earpiece, mic, headphones left and right",
+  Section(Screen.SOUND, "Sound", "Speaker, earpiece, mic, headphones L/R", Icons.AutoMirrored.Rounded.VolumeUp, Tint.Sound,
     listOf(CheckId.SPEAKER, CheckId.EARPIECE, CheckId.MIC, CheckId.HEADPHONE_LEFT, CheckId.HEADPHONE_RIGHT, CheckId.HEADSET_MIC)),
-  Section(Screen.MORE, "Camera and more", "Cameras, flash, vibration, buttons, sensors, SIM",
-    listOf(CheckId.CAMERA_BACK, CheckId.CAMERA_FRONT, CheckId.FLASH, CheckId.VIBRATION, CheckId.BUTTONS, CheckId.SENSORS, CheckId.CONNECTIVITY)),
+  Section(Screen.MORE, "Camera and more", "Cameras, flash, vibration, buttons, sensors, SIM, GPS", Icons.Rounded.CameraAlt, Tint.Camera,
+    listOf(CheckId.CAMERA_BACK, CheckId.CAMERA_FRONT, CheckId.FLASH, CheckId.VIBRATION, CheckId.BUTTONS, CheckId.SENSORS, CheckId.CONNECTIVITY, CheckId.LOCATION)),
 )
 
 @Composable
 fun HomeScreen(go: (Screen) -> Unit) {
   val context = LocalContext.current
-  val scope = rememberCoroutineScope()
-  var running by remember { mutableStateOf(false) }
   val ref = remember { AppState.db(context).forThisPhone() }
   val items = Report.items()
+  var showSteps by remember { mutableStateOf(true) }
+
+  // Start the quick check by itself the first time the app opens.
+  LaunchedEffect(Unit) { if (!QuickCheck.startedOnce) QuickCheck.start(context) }
 
   LazyColumn(Modifier.fillMaxSize().systemBarsPadding()) {
-    item {
-      Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 6.dp)) {
-        Text("AI Phone Checkup", style = androidx.compose.material3.MaterialTheme.typography.headlineLarge)
-        Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
-          color = Palette.Sub, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
-        Text(
-          if (ref != null) "Reference: ${ref.name}${if (ref.verified) " (shop verified)" else " (example, not verified)"}"
-          else "No reference for this model yet",
-          color = if (ref?.verified == true) Palette.Green else Palette.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
-        )
+    item(key = "head") {
+      Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+          Text("AI Phone Checkup", style = androidx.compose.material3.MaterialTheme.typography.headlineLarge)
+          Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
+            color = Palette.Sub, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
+          Text(
+            if (ref != null) "Reference: ${ref.name}${if (ref.verified) " (shop verified)" else " (example, not verified)"}"
+            else "No reference for this model yet",
+            color = if (ref?.verified == true) Palette.Green else Palette.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
+          )
+        }
       }
     }
-    item {
+
+    item(key = "overall") {
       Card {
-        val overall = if (items.isEmpty()) null else Session.overall()
+        val easy = EasySummary.make(items)
         Row(verticalAlignment = Alignment.CenterVertically) {
-          StatusDot(overall, 14)
-          Text(Report.overallText(items), style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 10.dp).weight(1f))
+          ProgressRing(items.size, CheckId.entries.size, if (items.isEmpty()) Palette.Blue else Session.overall().color())
+          Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(if (items.isEmpty()) "Ready to check" else easy.verdict.label,
+              style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            Text(Report.overallText(items), color = Palette.Sub, fontSize = 14.sp)
+            Text("${items.size} of ${CheckId.entries.size} tests done", color = Palette.Sub, fontSize = 13.sp)
+          }
         }
-        Text("${items.size} of ${CheckId.entries.size} tests done", color = Palette.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp))
-        MainButton(if (running) "Checking…" else "Run automatic checks", busy = running) {
-          running = true
-          scope.launch { runCatching { runAutoChecks(context) }; running = false }
+        Spacer(Modifier.height(14.dp))
+        if (QuickCheck.running) {
+          SoftButton("Stop quick check", Modifier.fillMaxWidth(), icon = Icons.Rounded.Stop) { QuickCheck.stop() }
+        } else {
+          MainButton(if (QuickCheck.startedOnce) "Run quick check again" else "Run quick check", icon = Icons.Rounded.Refresh) {
+            QuickCheck.start(context); showSteps = true
+          }
         }
-        Note("Checks official device, root, clone hardware, battery and SIM in a few seconds. Then do the tests below one by one.")
+        if (QuickCheck.startedOnce) {
+          Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable { showSteps = !showSteps }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Quick check ${QuickCheck.done}/${QuickCheck.steps.size}", color = Palette.Sub, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Icon(if (showSteps) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = Palette.Sub)
+          }
+          AnimatedVisibility(showSteps) {
+            Column { QuickCheck.steps.forEach { StepRow(it) } }
+          }
+        } else Note("Checks official device, security, battery, SIM, sensors, vibration, speaker, mic and GPS by itself. Keep the phone on a table.")
       }
     }
-    item { SectionLabel("Tests") }
-    sections.forEach { s ->
-      item(key = s.title) { SectionCard(s) { go(s.screen) } }
+
+    item(key = "actions") {
+      Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ActionTile("Report", Icons.Rounded.QrCode2, Tint.Identity, Modifier.weight(1f)) { go(Screen.REPORT) }
+        ActionTile("AI helper", Icons.Rounded.AutoAwesome, Tint.Ai, Modifier.weight(1f)) { go(Screen.AI) }
+        ActionTile("History", Icons.Rounded.History, Tint.Other, Modifier.weight(1f)) { go(Screen.HISTORY) }
+      }
     }
-    item { SectionLabel("Results") }
-    item {
+
+    item(key = "tests") { SectionLabel("Tests") }
+    sections.forEach { s -> item(key = s.title) { SectionCard(s) { go(s.screen) } } }
+
+    item(key = "more") { SectionLabel("More") }
+    item(key = "links") {
       Card {
-        NavLine("Report and QR code", "Share the result with the buyer") { go(Screen.REPORT) }
-        NavLine("AI helper", "Plain explanation, price estimate, photo damage check") { go(Screen.AI) }
-        NavLine("Full device details", "Chip, RAM, storage, cameras, network, build") { go(Screen.DETAILS) }
-        NavLine("Shop reference database", "Save original phones to compare against") { go(Screen.REFERENCE) }
-        NavLine("New check", "Clear all results for the next phone", divider = false) { Session.clear() }
+        NavLine("Full device details", "Chip, RAM, storage, cameras, network, build", Icons.Rounded.Info, Tint.Identity) { go(Screen.DETAILS) }
+        NavLine("Shop reference database", "Save original phones to compare against", Icons.Rounded.Storage, Tint.Display) { go(Screen.REFERENCE) }
+        NavLine("New check", "Clear all results for the next phone", Icons.Rounded.Refresh, Tint.Sound, divider = false) {
+          QuickCheck.stop(); Session.clear()
+        }
       }
     }
     item { Spacer(Modifier.height(24.dp)) }
+  }
+}
+
+@Composable
+private fun ProgressRing(done: Int, total: Int, color: Color) {
+  val p by animateFloatAsState(if (total == 0) 0f else done / total.toFloat(), tween(600), label = "ring")
+  Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+    Canvas(Modifier.size(68.dp)) {
+      val w = 7.dp.toPx()
+      drawArc(Palette.CardHigh, 0f, 360f, false, style = Stroke(w))
+      drawArc(color, -90f, 360f * p, false, style = Stroke(w, cap = StrokeCap.Round))
+    }
+    Text("${(p * 100).toInt()}%", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+  }
+}
+
+@Composable
+private fun StepRow(s: QuickStep) {
+  Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    IconTile(stepIcon(s.key), s.status?.color() ?: if (s.state == StepState.RUN) Palette.Blue else Palette.Sub, 32)
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+      Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+      if (s.detail.isNotEmpty()) Text(s.detail, color = Palette.Sub, fontSize = 12.sp, maxLines = 2)
+    }
+    when {
+      s.state == StepState.RUN -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Blue)
+      s.status != null -> Icon(s.status!!.icon(), null, tint = s.status!!.color(), modifier = Modifier.size(20.dp))
+      s.state == StepState.DONE -> Icon(Icons.Rounded.Info, null, tint = Palette.Sub, modifier = Modifier.size(20.dp))
+      else -> Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.Line))
+    }
+  }
+}
+
+@Composable
+private fun ActionTile(title: String, icon: ImageVector, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+  Column(
+    modifier.clip(RoundedCornerShape(20.dp)).background(Palette.Card).clickable(onClick = onClick).padding(vertical = 14.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    IconTile(icon, tint, 44)
+    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
   }
 }
 
@@ -116,30 +211,30 @@ private fun SectionCard(s: Section, onClick: () -> Unit) {
       .background(Palette.Card).clickable(onClick = onClick).padding(16.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
+      IconTile(s.icon, s.tint, 46)
+      Column(Modifier.weight(1f).padding(start = 14.dp)) {
         Text(s.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
         Text(s.hint, color = Palette.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
       }
       Text("${done.size}/${s.ids.size}", color = Palette.Sub, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-      Text("  ›", color = Palette.Sub, fontSize = 20.sp)
+      Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Palette.Sub)
     }
-    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
       s.ids.forEach { id -> Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Session.results[id]?.status?.color() ?: Palette.CardHigh)) }
     }
   }
 }
 
 @Composable
-fun NavLine(title: String, sub: String, divider: Boolean = true, onClick: () -> Unit) {
-  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-        Text(title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-        Text(sub, color = Palette.Sub, fontSize = 13.sp)
-      }
-      Text("›", color = Palette.Sub, fontSize = 20.sp)
+fun NavLine(title: String, sub: String, icon: ImageVector, tint: Color, divider: Boolean = true, onClick: () -> Unit) {
+  Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically) {
+    IconTile(icon, tint, 38)
+    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+      Text(title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+      Text(sub, color = Palette.Sub, fontSize = 13.sp)
     }
+    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Palette.Sub)
   }
-  if (divider) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Line))
+  if (divider) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(Palette.Line))
 }
-

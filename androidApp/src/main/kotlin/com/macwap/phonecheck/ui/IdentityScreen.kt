@@ -29,6 +29,7 @@ import com.macwap.phonecheck.check.CheckId
 import com.macwap.phonecheck.check.DeviceInfo
 import com.macwap.phonecheck.check.Imei
 import com.macwap.phonecheck.check.Session
+import com.macwap.phonecheck.check.SettingsCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +52,7 @@ fun IdentityScreen(back: () -> Unit) {
       withContext(Dispatchers.Default) {
         Session.put(DeviceInfo.softwareCheck(context))
         Session.put(DeviceInfo.hardwareCheck(context, db.forThisPhone(), r.model))
+        Session.put(SettingsCheck.check(context))
       }
       busy = false
     }
@@ -65,6 +67,7 @@ fun IdentityScreen(back: () -> Unit) {
         ResultRow(CheckId.IDENTITY)
         ResultRow(CheckId.SOFTWARE)
         ResultRow(CheckId.HARDWARE)
+        ResultRow(CheckId.SETTINGS)
         Spacer(Modifier.height(6.dp))
         MainButton(if (busy) "Checking…" else "Check again", busy = busy) { runIdentity() }
         Note("The phone's secure chip signs its own state with a key Google certified. A fake phone or a modified ROM can't forge that. Internet lets the app also check Google's list of leaked keys.")
