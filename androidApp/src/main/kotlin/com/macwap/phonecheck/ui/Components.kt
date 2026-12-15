@@ -1,0 +1,159 @@
+package com.macwap.phonecheck.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.macwap.phonecheck.check.CheckId
+import com.macwap.phonecheck.check.CheckItem
+import com.macwap.phonecheck.check.Session
+import com.macwap.phonecheck.check.Status
+
+@Composable
+fun ScreenTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null) {
+  Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)) {
+    if (onBack != null) {
+      Text("‹ Back", color = Palette.Blue, fontSize = 16.sp,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(vertical = 8.dp, horizontal = 2.dp))
+    }
+    Text(title, style = androidx.compose.material3.MaterialTheme.typography.headlineLarge)
+    if (subtitle != null) Text(subtitle, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+  }
+}
+
+@Composable
+fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+  Column(
+    modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp, vertical = 6.dp)
+      .clip(RoundedCornerShape(22.dp))
+      .background(Palette.Card)
+      .padding(16.dp)
+      .animateContentSize(),
+    content = content,
+  )
+}
+
+@Composable
+fun SectionLabel(text: String) {
+  Text(text, color = Palette.Sub, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+    modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 2.dp))
+}
+
+@Composable
+fun StatusDot(status: Status?, size: Int = 10) {
+  Box(Modifier.size(size.dp).clip(CircleShape).background(status?.color() ?: Palette.Line))
+}
+
+@Composable
+fun StatusChip(status: Status?) {
+  val text = status?.label ?: "Not run"
+  val c = status?.color() ?: Palette.Sub
+  Text(text, color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp))
+}
+
+/** A result line: title, status, summary, details that open on tap. */
+@Composable
+fun ResultRow(id: CheckId, item: CheckItem? = Session.results[id]) {
+  var open by remember { mutableStateOf(false) }
+  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = item != null) { open = !open }.padding(vertical = 8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(id.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+      StatusChip(item?.status)
+    }
+    if (item != null) {
+      Text(item.summary, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = Palette.Sub,
+        modifier = Modifier.padding(top = 4.dp), maxLines = if (open) 10 else 2, overflow = TextOverflow.Ellipsis)
+      if (open) item.details.forEach {
+        Text("• $it", style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+      }
+      if (!open && item.details.isNotEmpty()) Text("Tap for details", color = Palette.Blue, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+    }
+  }
+}
+
+@Composable
+fun InfoRow(label: String, value: String) {
+  Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+    Text(label, color = Palette.Sub, fontSize = 14.sp, modifier = Modifier.width(140.dp))
+    Text(value, color = Palette.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+  }
+}
+
+@Composable
+fun MainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
+  Button(
+    onClick = onClick, enabled = enabled && !busy,
+    modifier = modifier.fillMaxWidth().height(50.dp),
+    shape = RoundedCornerShape(25.dp),
+    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = androidx.compose.ui.graphics.Color.White),
+  ) {
+    if (busy) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White); Spacer(Modifier.width(10.dp)) }
+    Text(text, maxLines = 1)
+  }
+}
+
+@Composable
+fun SoftButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+  OutlinedButton(
+    onClick = onClick, enabled = enabled, modifier = modifier.height(46.dp),
+    shape = RoundedCornerShape(23.dp), contentPadding = PaddingValues(horizontal = 14.dp),
+    border = null,
+    colors = ButtonDefaults.outlinedButtonColors(containerColor = Palette.CardHigh, contentColor = Palette.Text),
+  ) { Text(text, maxLines = 1, fontSize = 14.sp) }
+}
+
+/** Yes / No answer pair used after a test the user judges by ear or eye. */
+@Composable
+fun AskRow(question: String, yes: String = "Yes", no: String = "No", onAnswer: (Boolean) -> Unit) {
+  Column(Modifier.padding(top = 10.dp)) {
+    Text(question, style = androidx.compose.material3.MaterialTheme.typography.bodyLarge)
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      SoftButton(yes, Modifier.weight(1f)) { onAnswer(true) }
+      SoftButton(no, Modifier.weight(1f)) { onAnswer(false) }
+    }
+  }
+}
+
+@Composable
+fun ButtonRow(content: @Composable RowScope.() -> Unit) {
+  Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+@Composable
+fun Note(text: String) {
+  Text(text, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+}

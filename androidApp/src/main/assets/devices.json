@@ -1,0 +1,193 @@
+{
+ "version": 1,
+ "note": "Bundled examples. Specs are from public spec sheets and are NOT verified on real phones (verified=false). touchIc is left empty until you save a reference from a known-original phone in the shop. Fields: models (Build.MODEL prefixes), panel OLED|LCD, maxHz, hdr, fingerprint under_display|side|rear|none, batteryMah, socHints (words expected in hardware/board/SoC), cameras (count), touchIc (words expected in the touchscreen name). tac: list of {tac (first 8 IMEI digits), name}; shop-saved ones are added on the phone.",
+ "devices": [
+  {
+   "models": [
+    "SM-S918"
+   ],
+   "name": "Samsung Galaxy S23 Ultra",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 5000,
+   "socHints": [
+    "qcom",
+    "kalama",
+    "sm8550"
+   ],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-S911"
+   ],
+   "name": "Samsung Galaxy S23",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 3900,
+   "socHints": [
+    "qcom",
+    "kalama",
+    "sm8550"
+   ],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-S908"
+   ],
+   "name": "Samsung Galaxy S22 Ultra",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 5000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-S901"
+   ],
+   "name": "Samsung Galaxy S22",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 3700,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-G998"
+   ],
+   "name": "Samsung Galaxy S21 Ultra",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 5000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-G991"
+   ],
+   "name": "Samsung Galaxy S21",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 4000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-A546"
+   ],
+   "name": "Samsung Galaxy A54",
+   "panel": "OLED",
+   "maxHz": 120,
+   "fingerprint": "under_display",
+   "batteryMah": 5000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-A536"
+   ],
+   "name": "Samsung Galaxy A53",
+   "panel": "OLED",
+   "maxHz": 120,
+   "fingerprint": "under_display",
+   "batteryMah": 5000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-A525"
+   ],
+   "name": "Samsung Galaxy A52",
+   "panel": "OLED",
+   "maxHz": 90,
+   "fingerprint": "under_display",
+   "batteryMah": 4500,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "SM-A145"
+   ],
+   "name": "Samsung Galaxy A14",
+   "panel": "LCD",
+   "maxHz": 60,
+   "fingerprint": "side",
+   "batteryMah": 5000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "Pixel 7 Pro"
+   ],
+   "name": "Google Pixel 7 Pro",
+   "panel": "OLED",
+   "maxHz": 120,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 5000,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "Pixel 7"
+   ],
+   "name": "Google Pixel 7",
+   "panel": "OLED",
+   "maxHz": 90,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 4355,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  },
+  {
+   "models": [
+    "Pixel 6"
+   ],
+   "name": "Google Pixel 6",
+   "panel": "OLED",
+   "maxHz": 90,
+   "hdr": true,
+   "fingerprint": "under_display",
+   "batteryMah": 4614,
+   "socHints": [],
+   "touchIc": [],
+   "verified": false
+  }
+ ],
+ "tac": []
+}

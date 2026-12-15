@@ -1,0 +1,68 @@
+package com.macwap.phonecheck.check
+
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+
+enum class Status(val label: String, val rank: Int) {
+  PASS("OK", 0),
+  INFO("Info", 1),
+  WARN("Check", 2),
+  FAIL("Problem", 3),
+}
+
+/** One line of the final report. */
+data class CheckItem(
+  val id: CheckId,
+  val status: Status,
+  val summary: String,
+  val details: List<String> = emptyList(),
+)
+
+/** Fixed order of the report. */
+enum class CheckId(val title: String, val group: String) {
+  IDENTITY("Official device (key attestation)", "Identity"),
+  SOFTWARE("Software and root", "Identity"),
+  IMEI("IMEI", "Identity"),
+  HARDWARE("Hardware matches model", "Identity"),
+  SCREEN("Screen original", "Display"),
+  TOUCH("Touch grid", "Display"),
+  MULTITOUCH("Multi-touch", "Display"),
+  COLORS("Dead pixels and colours", "Display"),
+  FINGERPRINT("Fingerprint", "Display"),
+  BATTERY("Battery health", "Battery"),
+  LOAD("Battery load test", "Battery"),
+  CHARGING("Charging port", "Battery"),
+  SPEAKER("Loudspeaker", "Sound"),
+  EARPIECE("Earpiece", "Sound"),
+  MIC("Microphone", "Sound"),
+  HEADPHONE_LEFT("Headphone left", "Sound"),
+  HEADPHONE_RIGHT("Headphone right", "Sound"),
+  HEADSET_MIC("Headset microphone", "Sound"),
+  CAMERA_BACK("Back camera", "Camera"),
+  CAMERA_FRONT("Front camera", "Camera"),
+  FLASH("Flashlight", "Camera"),
+  VIBRATION("Vibration", "Other"),
+  BUTTONS("Buttons", "Other"),
+  SENSORS("Sensors", "Other"),
+  CONNECTIVITY("SIM, Wi-Fi, Bluetooth, NFC", "Other"),
+}
+
+/** Results of the current check. Lives for the whole process so screens can come and go. */
+object Session {
+  val results: SnapshotStateMap<CheckId, CheckItem> = mutableStateMapOf()
+  var imei: String = ""
+  var startedAt: Long = System.currentTimeMillis()
+
+  fun put(item: CheckItem) { results[item.id] = item }
+
+  fun put(id: CheckId, status: Status, summary: String, details: List<String> = emptyList()) =
+    put(CheckItem(id, status, summary, details))
+
+  fun clear() {
+    results.clear()
+    imei = ""
+    startedAt = System.currentTimeMillis()
+  }
+
+  fun overall(): Status = results.values.maxByOrNull { it.status.rank }?.status ?: Status.INFO
+}
