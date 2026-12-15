@@ -2,6 +2,17 @@ package com.macwap.phonecheck.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.macwap.phonecheck.check.ImeiScan
+import java.io.File
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +52,27 @@ fun IdentityScreen(back: () -> Unit) {
   var busy by remember { mutableStateOf(false) }
   var imei1 by remember { mutableStateOf(Session.imei) }
   var imei2 by remember { mutableStateOf("") }
+  var scanning by remember { mutableStateOf(false) }
+  var scanMsg by remember { mutableStateOf("") }
+  var shotUri by remember { mutableStateOf<Uri?>(null) }
+
+  fun readImei(uri: Uri) {
+    scanning = true; scanMsg = ""
+    scope.launch {
+      val found = withContext(Dispatchers.Default) { ImeiScan.load(context, uri)?.let { ImeiScan.find(it) } ?: emptyList() }
+      scanning = false
+      if (found.isEmpty()) {
+        scanMsg = "No IMEI barcode found. Make sure the barcodes are fully visible and sharp, or type the number."
+      } else {
+        imei1 = found[0]; imei2 = found.getOrElse(1) { "" }
+        scanMsg = "Found ${found.size} IMEI${if (found.size > 1) "s" else ""} in the picture"
+        Session.imei = imei1
+        Session.put(Imei.check(imei1, imei2, AppState.db(context)))
+      }
+    }
+  }
+  val pickShot = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> u?.let { readImei(it) } }
+  val takeShot = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) shotUri?.let { readImei(it) } }
 
   fun runIdentity() {
     busy = true
@@ -76,12 +108,27 @@ fun IdentityScreen(back: () -> Unit) {
     item { SectionLabel("IMEI") }
     item {
       Card {
-        Text("Android doesn't let apps read the IMEI. Dial *#06#, then type the number here.", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        Text("Android never lets an app read the IMEI by itself, so the app reads its barcode instead.",
+          style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        Text("1. Open *#06#  2. Take a screenshot  3. Come back and tap Read from screenshot. Or scan the barcode on the box.",
+          color = Palette.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         ButtonRow {
-          SoftButton("Open *#06#", Modifier.weight(1f)) {
+          SoftButton("Open *#06#", Modifier.weight(1f), icon = Icons.Rounded.Pin) {
             runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode("*#06#")))) }
           }
+          SoftButton("Scan box", Modifier.weight(1f), icon = Icons.Rounded.QrCode2) {
+            val dir = File(context.cacheDir, "scan").apply { mkdirs() }
+            val f = File(dir, "imei.jpg")
+            val u = FileProvider.getUriForFile(context, context.packageName + ".files", f)
+            shotUri = u
+            runCatching { takeShot.launch(u) }
+          }
         }
+        Spacer(Modifier.height(8.dp))
+        MainButton(if (scanning) "Reading barcodes…" else "Read from screenshot", busy = scanning, icon = Icons.Rounded.Image) {
+          pickShot.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        if (scanMsg.isNotEmpty()) Text(scanMsg, color = Palette.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         OutlinedTextField(
           value = imei1, onValueChange = { imei1 = it.filter(Char::isDigit).take(15) },
           label = { Text("IMEI 1") }, singleLine = true,

@@ -58,7 +58,8 @@ object Guide {
   var index by mutableIntStateOf(0)
   val skipped = mutableStateListOf<CheckId>()
 
-  fun pending(): List<CheckId> = CheckId.entries.filter { Session.results[it] == null }
+  /** Tests with no result yet. IMEI comes last, as it is the one that needs the dialer. */
+  fun pending(): List<CheckId> = CheckId.entries.filter { Session.results[it] == null }.sortedBy { it == CheckId.IMEI }
 
   fun start() {
     queue.clear(); queue.addAll(pending()); skipped.clear(); index = 0
@@ -87,7 +88,7 @@ fun screenFor(id: CheckId): Screen = when (id.group) {
 fun howTo(id: CheckId): String = when (id) {
   CheckId.IDENTITY -> "The app asks the phone's secure chip if it is genuine. Turn on internet for the best result."
   CheckId.SOFTWARE -> "Checks for root and modified software. Just open it and wait."
-  CheckId.IMEI -> "Dial *#06# or open phone info, then type the IMEI shown. The app checks it is valid."
+  CheckId.IMEI -> "Open *#06#, take a screenshot, come back and tap Read from screenshot. The app reads the IMEI barcodes and checks them. It is at the bottom of the page."
   CheckId.HARDWARE -> "Compares chip, RAM and storage with the original model. Just open it and wait."
   CheckId.SETTINGS -> "Checks screen lock, admin apps and developer options. Just open it and wait."
   CheckId.SCREEN -> "Answer a few questions about the screen. Look for a different tint, light at the edges or a lifted glass."

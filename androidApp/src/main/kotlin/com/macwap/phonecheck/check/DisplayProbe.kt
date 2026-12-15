@@ -6,6 +6,8 @@ import android.content.res.Resources
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.InputDevice
@@ -25,6 +27,9 @@ data class DisplayFacts(
   val hasFingerprint: Boolean,
   val underDisplayHint: Boolean,
   val sideHint: Boolean,
+  val minHz: Int = 60,
+  /** Settings that cap the refresh rate (battery saver, Motion smoothness), in plain words. */
+  val refreshLimits: List<String> = emptyList(),
 ) {
   val fingerprintText: String
     get() = when {
@@ -63,8 +68,10 @@ object DisplayProbe {
 
     val metrics = DisplayMetrics()
     @Suppress("DEPRECATION") d.getRealMetrics(metrics)
-    val w = mode.physicalWidth
-    val h = mode.physicalHeight
+    // The panel's real resolution is the biggest mode; the user may have picked a lower one in settings.
+    val big = d.supportedModes.maxByOrNull { it.physicalWidth * it.physicalHeight } ?: mode
+    val w = big.physicalWidth
+    val h = big.physicalHeight
     val inches = if (metrics.xdpi > 0 && metrics.ydpi > 0) {
       val wi = metrics.widthPixels / metrics.xdpi
       val hi = metrics.heightPixels / metrics.ydpi
@@ -84,7 +91,25 @@ object DisplayProbe {
       hasFingerprint = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT),
       underDisplayHint = frameworkArrayNotEmpty("config_udfps_sensor_props") || frameworkArrayNotEmpty("config_udfps_location_x_y_radius"),
       sideHint = frameworkArrayNotEmpty("config_sfps_sensor_props"),
+      minHz = rates.minOrNull()?.roundToInt() ?: 60,
+      refreshLimits = refreshLimits(context),
     )
+  }
+
+  /** Software settings that hold the screen at a lower refresh rate than the panel can do. */
+  private fun refreshLimits(c: Context): List<String> {
+    val out = mutableListOf<String>()
+    if (c.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) out += "battery saver is on"
+    val cr = c.contentResolver
+    // Samsung: Settings > Display > Motion smoothness. 0 means Standard (60 Hz).
+    runCatching { Settings.Secure.getInt(cr, "refresh_rate_mode") }.getOrNull()?.let {
+      if (it == 0) out += "Motion smoothness is set to Standard (60 Hz)"
+    }
+    // Pixel and most other phones: Smooth display / peak refresh rate.
+    runCatching { Settings.System.getFloat(cr, "peak_refresh_rate") }.getOrNull()?.let {
+      if (it in 1f..61f) out += "Smooth display / high refresh rate is turned off"
+    }
+    return out
   }
 
   private fun hdrName(t: Int) = when (t) {
@@ -118,11 +143,23 @@ object DisplayProbe {
       else { score += 2; notes += "Touch controller differs from the original (${ref.touchIc.joinToString("/")}): screen likely replaced" }
     }
 
-    notes += "Highest refresh rate: ${f.maxHz} Hz"
+    notes += "Refresh rates: ${f.minHz} to ${f.maxHz} Hz"
+    // A refresh rate down to 1-24 Hz needs an LTPO OLED panel. Copy screens don't have it.
+    val ltpo = f.minHz <= 24
+    if (ltpo) notes += "Screen can drop to ${f.minHz} Hz: that needs an LTPO OLED panel, a sign of an original screen"
     if (ref?.maxHz != null) {
       if (f.maxHz + 2 < ref.maxHz) {
-        score += 2
-        notes += "Original screen supports ${ref.maxHz} Hz but this one only ${f.maxHz} Hz: screen likely replaced (many copy screens are 60 Hz)"
+        when {
+          ltpo -> notes += "Shows ${f.maxHz} Hz now, but the panel is LTPO, so ${ref.maxHz} Hz is only turned off in settings" +
+            (if (f.refreshLimits.isNotEmpty()) " (${f.refreshLimits.joinToString(", ")})" else "")
+          f.refreshLimits.isNotEmpty() -> notes += "Shows ${f.maxHz} Hz because ${f.refreshLimits.joinToString(" and ")}. " +
+            "Turn on ${ref.maxHz} Hz in display settings and check again"
+          else -> {
+            score += 1
+            notes += "Only ${f.maxHz} Hz reported, the original does ${ref.maxHz} Hz. Set Motion smoothness or Smooth display to Adaptive/High, " +
+              "turn off battery saver and check again. If it still shows ${f.maxHz} Hz, the screen may be a copy"
+          }
+        }
       } else notes += "Refresh rate matches the original (${ref.maxHz} Hz)"
     }
 
