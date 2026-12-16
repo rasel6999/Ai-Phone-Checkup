@@ -1,6 +1,22 @@
 package com.macwap.phonecheck.ui
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Shop
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Info
+import com.macwap.phonecheck.tools.AppActions
+import kotlinx.coroutines.launch
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Image
@@ -61,7 +77,39 @@ fun AppsScreen(back: () -> Unit) {
   var usage by remember { mutableStateOf<List<Usage.Row>?>(null) }
   var usageAllowed by remember { mutableStateOf(Usage.allowed(context)) }
 
-  LaunchedEffect(Unit) { apps = withContext(Dispatchers.Default) { AppScan.scan(context) } }
+  val scope = rememberCoroutineScope()
+  var selecting by remember { mutableStateOf(false) }
+  val selected = remember { mutableStateListOf<String>() }
+  var openPkg by remember { mutableStateOf<String?>(null) }
+  var scanTick by remember { mutableIntStateOf(0) }
+  val queue = remember { ArrayDeque<String>() }
+  var removed by remember { mutableIntStateOf(0) }
+  var queueTotal by remember { mutableIntStateOf(0) }
+
+  // Android asks about each uninstall in turn; when one answer comes back, the next one starts.
+  lateinit var uninstallNext: () -> Unit
+  val uninstall = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    uninstallNext()
+  }
+  var lastPkg by remember { mutableStateOf<String?>(null) }
+  uninstallNext = {
+    lastPkg?.let { if (!AppActions.isInstalled(context, it)) removed++ }
+    val next = queue.removeFirstOrNull()
+    lastPkg = next
+    if (next != null) runCatching { uninstall.launch(AppActions.uninstallIntent(next)) }.onFailure { uninstallNext() }
+    else { selected.clear(); selecting = false; openPkg = null; scanTick++ }
+  }
+  fun startUninstall(pkgs: List<String>) {
+    queue.clear(); queue.addAll(pkgs); removed = 0; queueTotal = pkgs.size; lastPkg = null; uninstallNext()
+  }
+
+  val pickApk = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) scope.launch { AppActions.installApk(context, uri) }
+  }
+  // A finished install changes the list.
+  LaunchedEffect(AppActions.installMessage) { if (AppActions.installMessage == "Installed") scanTick++ }
+
+  LaunchedEffect(scanTick) { apps = withContext(Dispatchers.Default) { AppScan.scan(context) } }
   // Coming back from the Usage access page: check again and load.
   LaunchedEffect(tab) {
     while (tab == 2 && !usageAllowed) { kotlinx.coroutines.delay(1000); usageAllowed = Usage.allowed(context) }
@@ -73,11 +121,12 @@ fun AppsScreen(back: () -> Unit) {
   val outside = apps?.filter { !it.trusted }.orEmpty()
   val shown = when (tab) { 0 -> outside; else -> apps.orEmpty() }
 
-  LazyColumn(Modifier.fillMaxSize().systemBarsPadding()) {
+  Box(Modifier.fillMaxSize().systemBarsPadding()) {
+  LazyColumn(Modifier.fillMaxSize()) {
     item { ScreenTitle("Apps", "Where apps came from and what they can do", back) }
     item {
       Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("Not from Play (${outside.size})", tab == 0, Modifier.weight(1f)) { tab = 0 }
+        Chip("Not from store (${outside.size})", tab == 0, Modifier.weight(1f)) { tab = 0 }
         Chip("All (${apps?.size ?: 0})", tab == 1, Modifier.weight(1f)) { tab = 1 }
         Chip("Used today", tab == 2, Modifier.weight(1f)) { tab = 2 }
       }
@@ -87,20 +136,52 @@ fun AppsScreen(back: () -> Unit) {
       else {
         item {
           Card {
-            val risky = apps!!.count { it.flags.isNotEmpty() && !it.trusted }
+            val danger = apps!!.count { it.risk == AppScan.Risk.DANGER }
+            val caution = apps!!.count { it.risk == AppScan.Risk.CAUTION }
             Text(
               when {
-                outside.isEmpty() -> "Every installed app came from a trusted store"
-                risky > 0 -> "${outside.size} apps from outside the Play Store, $risky of them with strong powers"
-                else -> "${outside.size} apps from outside the Play Store"
+                outside.isEmpty() -> "Every installed app came from a trusted store or the phone maker"
+                else -> "${outside.size} apps from outside a trusted store"
               },
               fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-              color = if (risky > 0) Palette.Amber else if (outside.isEmpty()) Palette.Green else Palette.Text,
+              color = if (danger > 0) Palette.Red else if (caution > 0) Palette.Amber else Palette.Green,
             )
-            Note("Apps from files or unknown sources are not always bad, but spy and fake apps come this way. Tap an app to open its settings and uninstall it.")
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+              Legend(Palette.Red, "$danger risky")
+              Legend(Palette.Amber, "$caution check")
+              Legend(Palette.Green, "${apps!!.size - danger - caution} safe")
+            }
+            Note("Red: from outside a store and can read SMS, notifications or the screen, or control the phone. Yellow: from outside a store. Green: Play Store, Galaxy Store or the phone maker. Tap an app for actions, hold to select several.")
+            ButtonRow {
+              SoftButton(if (selecting) "Cancel select" else "Select", Modifier.weight(1f), icon = Icons.Rounded.CheckCircle) {
+                selecting = !selecting; selected.clear()
+              }
+              SoftButton("Install APK", Modifier.weight(1f), icon = Icons.Rounded.InstallMobile) {
+                if (AppActions.canInstall(context)) pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+                else { AppActions.installMessage = "Allow AI Phone Checkup to install apps, then tap Install APK again"; AppActions.openInstallPermission(context) }
+              }
+            }
+            SoftButton("Open Play Store", Modifier.fillMaxWidth().padding(top = 10.dp), icon = Icons.Rounded.Shop) { AppActions.openPlayStore(context) }
+            AppActions.installMessage?.let {
+              Text(it, fontSize = 13.sp, color = if (it == "Installed") Palette.Green else if (it.startsWith("Install failed") || it.startsWith("Could not")) Palette.Red else Palette.Sub,
+                modifier = Modifier.padding(top = 8.dp))
+            }
+            if (queueTotal > 0 && queue.isEmpty() && lastPkg == null)
+              Text("Uninstalled $removed of $queueTotal", fontSize = 13.sp, color = Palette.Sub, modifier = Modifier.padding(top = 6.dp))
           }
         }
-        items(shown, key = { it.pkg }) { a -> AppRow(a) }
+        items(shown, key = { it.pkg }) { a ->
+          AppRow(
+            a, selecting, a.pkg in selected, open = openPkg == a.pkg,
+            onTap = {
+              if (selecting) { if (a.pkg in selected) selected.remove(a.pkg) else selected.add(a.pkg) }
+              else openPkg = if (openPkg == a.pkg) null else a.pkg
+            },
+            onHold = { selecting = true; if (a.pkg !in selected) selected.add(a.pkg) },
+            onUninstall = { startUninstall(listOf(a.pkg)) },
+          )
+        }
+        if (selecting) item { Spacer(Modifier.height(80.dp)) }
       }
     } else {
       if (!usageAllowed) item {
@@ -117,6 +198,28 @@ fun AppsScreen(back: () -> Unit) {
       }
     }
     item { Spacer(Modifier.height(24.dp)) }
+  }
+  if (selecting && tab < 2) {
+    Row(
+      Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Palette.Bg).padding(16.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      SoftButton(if (selected.size == shown.size && shown.isNotEmpty()) "Clear all" else "Select all", Modifier.weight(1f)) {
+        if (selected.size == shown.size) selected.clear() else { selected.clear(); selected.addAll(shown.map { it.pkg }) }
+      }
+      MainButton("Uninstall (${selected.size})", Modifier.weight(1f), enabled = selected.isNotEmpty(), icon = Icons.Rounded.Delete) {
+        startUninstall(selected.toList())
+      }
+    }
+  }
+  }
+}
+
+@Composable
+private fun Legend(c: androidx.compose.ui.graphics.Color, text: String) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(c))
+    Text(text, fontSize = 13.sp, color = Palette.Sub, modifier = Modifier.padding(start = 6.dp))
   }
 }
 
@@ -156,21 +259,45 @@ private fun openAppInfo(c: android.content.Context, pkg: String) {
   runCatching { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppRow(a: AppScan.App) {
+private fun AppRow(
+  a: AppScan.App, selecting: Boolean, checked: Boolean, open: Boolean,
+  onTap: () -> Unit, onHold: () -> Unit, onUninstall: () -> Unit,
+) {
   val context = LocalContext.current
-  Row(
-    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Card)
-      .clickable { openAppInfo(context, a.pkg) }.padding(12.dp),
-    verticalAlignment = Alignment.CenterVertically,
+  val color = when (a.risk) { AppScan.Risk.DANGER -> Palette.Red; AppScan.Risk.CAUTION -> Palette.Amber; AppScan.Risk.SAFE -> Palette.Green }
+  Column(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+      .background(if (checked) Palette.CardHigh else Palette.Card)
+      .combinedClickable(onLongClick = onHold, onClick = onTap).padding(12.dp),
   ) {
-    AppIcon(a.pkg)
-    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-      Text(a.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-      Text(a.source, color = if (a.trusted) Palette.Sub else Palette.Amber, fontSize = 12.sp)
-      a.flags.forEach { Text("• $it", color = Palette.Sub, fontSize = 12.sp) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      if (selecting) {
+        Icon(if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+          tint = if (checked) Palette.Blue else Palette.Sub, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.size(10.dp))
+      }
+      AppIcon(a.pkg)
+      Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Text(a.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(a.source, color = color, fontSize = 12.sp)
+        a.flags.forEach { Text("• $it", color = Palette.Sub, fontSize = 12.sp) }
+      }
+      Icon(
+        when (a.risk) { AppScan.Risk.DANGER -> Icons.Rounded.Error; AppScan.Risk.CAUTION -> Icons.Rounded.Warning; AppScan.Risk.SAFE -> Icons.Rounded.VerifiedUser },
+        null, tint = color, modifier = Modifier.size(20.dp),
+      )
     }
-    if (!a.trusted && a.flags.isNotEmpty()) Icon(Icons.Rounded.Warning, null, tint = Palette.Amber, modifier = Modifier.size(20.dp))
+    if (open && !selecting) {
+      Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SoftButton(if (a.system) "Remove updates" else "Uninstall", Modifier.weight(1f), icon = Icons.Rounded.Delete) { onUninstall() }
+        SoftButton(if (a.galaxy) "Galaxy Store" else "Play Store", Modifier.weight(1f), icon = Icons.Rounded.Shop) {
+          AppActions.openInStore(context, a.pkg, a.galaxy)
+        }
+      }
+      SoftButton("App info", Modifier.fillMaxWidth().padding(top = 8.dp), icon = Icons.Rounded.Info) { AppActions.openAppInfo(context, a.pkg) }
+    }
   }
 }
 

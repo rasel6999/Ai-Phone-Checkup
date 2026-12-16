@@ -17,7 +17,13 @@ object AppScan {
     val system: Boolean,
     val flags: List<String>,
     val installedAt: Long,
+    val risk: Risk,
+    /** Where to get a clean copy: Galaxy Store for Samsung's own apps, Play Store for the rest. */
+    val galaxy: Boolean,
   )
+
+  /** Green: from a store or the phone maker. Yellow: from outside a store. Red: from outside a store and holding spy-level powers. */
+  enum class Risk { SAFE, CAUTION, DANGER }
 
   private val stores = mapOf(
     "com.android.vending" to "Play Store",
@@ -55,14 +61,21 @@ object AppScan {
         if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(p.packageName).let { it.initiatingPackageName ?: it.installingPackageName }
         else @Suppress("DEPRECATION") pm.getInstallerPackageName(p.packageName)
       }.getOrNull()
+      // An installer that came built into the phone (Samsung's App update, a maker's updater) counts as trusted.
+      val installerInfo = installer?.let { runCatching { pm.getApplicationInfo(it, 0) }.getOrNull() }
+      val builtInInstaller = installer != null && installer !in sideload &&
+        installerInfo != null && (installerInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
       val source = when {
         installer == null -> if (system) "Came with the phone" else "Unknown source"
         installer in stores -> stores.getValue(installer)
         installer in sideload -> sideload.getValue(installer)
-        else -> "Installed by ${runCatching { pm.getApplicationLabel(pm.getApplicationInfo(installer, 0)).toString() }.getOrDefault(installer)}"
+        builtInInstaller -> "Installed by ${pm.getApplicationLabel(installerInfo!!)} (built into the phone)"
+        else -> "Installed by ${installerInfo?.let { pm.getApplicationLabel(it).toString() } ?: installer}"
       }
-      val trusted = system || installer in stores
+      val trusted = system || installer in stores || builtInInstaller
       val perms = p.requestedPermissions?.toSet().orEmpty()
+      val spy = access.contains(p.packageName) || p.packageName in admins || notif.contains(p.packageName) ||
+        "android.permission.READ_SMS" in perms || "android.permission.RECEIVE_SMS" in perms
       val flags = buildList {
         if (access.contains(p.packageName)) add("Accessibility on: can read and control the screen")
         if (p.packageName in admins) add("Device admin")
@@ -71,8 +84,14 @@ object AppScan {
         if ("android.permission.REQUEST_INSTALL_PACKAGES" in perms) add("Can install other apps")
         if ("android.permission.SYSTEM_ALERT_WINDOW" in perms) add("Can draw over other apps")
       }
-      App(p.packageName, ai.loadLabel(pm).toString(), source, trusted, system, flags, p.firstInstallTime)
+      val risk = when {
+        trusted -> Risk.SAFE
+        spy -> Risk.DANGER
+        else -> Risk.CAUTION
+      }
+      val galaxy = installer == "com.sec.android.app.samsungapps" || p.packageName.startsWith("com.samsung.") || p.packageName.startsWith("com.sec.")
+      App(p.packageName, ai.loadLabel(pm).toString(), source, trusted, system, flags, p.firstInstallTime, risk, galaxy)
     }.filter { it.pkg != c.packageName }
-      .sortedWith(compareBy({ it.trusted }, { -it.flags.size }, { it.name.lowercase() }))
+      .sortedWith(compareBy({ -it.risk.ordinal }, { -it.flags.size }, { it.name.lowercase() }))
   }
 }
