@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
 import com.macwap.phonecheck.ui.AppsScreen
 import com.macwap.phonecheck.ui.PixelFixScreen
+import com.macwap.phonecheck.ui.RamAppsScreen
 import com.macwap.phonecheck.ui.ToolsScreen
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
