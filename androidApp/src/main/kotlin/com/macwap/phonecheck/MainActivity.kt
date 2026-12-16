@@ -61,7 +61,7 @@ import com.macwap.phonecheck.ui.ReferenceScreen
 import com.macwap.phonecheck.ui.ReportScreen
 import com.macwap.phonecheck.ui.SoundScreen
 
-enum class Screen { WELCOME, HOME, GUIDE, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE, TOOLS, APPS, PIXEL_FIX }
+enum class Screen { WELCOME, HOME, GUIDE, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE, TOOLS, APPS, PIXEL_FIX, RAM_APPS }
 
 /** Volume and media keys go to whichever test is listening. */
 object KeyBus {
@@ -140,6 +140,7 @@ private fun App(activity: MainActivity) {
         Screen.TOOLS -> ToolsScreen(go)
         Screen.APPS -> AppsScreen(back)
         Screen.PIXEL_FIX -> PixelFixScreen(activity, back)
+        Screen.RAM_APPS -> RamAppsScreen(back)
       }
     }
   }

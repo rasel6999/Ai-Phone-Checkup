@@ -75,4 +75,7 @@ dependencies {
   implementation(libs.androidx.profileinstaller)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.zxing.core)
+  implementation(libs.libadb)
+  implementation(libs.conscrypt.android)
+  implementation(libs.bouncycastle.pkix)
 }

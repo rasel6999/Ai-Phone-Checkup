@@ -65,7 +65,7 @@ import java.util.Locale
 fun ToolsScreen(go: (Screen) -> Unit) {
   LazyColumn(Modifier.fillMaxSize().systemBarsPadding()) {
     item { ScreenTitle("Tools", "Clean, speed up and look inside the phone") }
-    item { RamCard() }
+    item { RamCard { go(Screen.RAM_APPS) } }
     item { SpeakerCard() }
     item { StorageCard() }
     item { SectionLabel("Apps") }
@@ -121,7 +121,7 @@ private fun ToolHeader(title: String, sub: String, icon: androidx.compose.ui.gra
 }
 
 @Composable
-private fun RamCard() {
+private fun RamCard(perApp: () -> Unit) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var mem by remember { mutableStateOf(Booster.mem(context)) }
@@ -149,8 +149,7 @@ private fun RamCard() {
     }
     AnimatedVisibility(result.isNotEmpty()) { Text(result, color = Palette.Green, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
     Spacer(Modifier.height(8.dp))
-    SoftButton("See RAM per app", Modifier.fillMaxWidth(), icon = Icons.Rounded.List) { Usage.openRunningServices(context) }
-    Note("Android doesn't let apps see other apps' memory, so this opens the phone's own Running services page. It needs Developer options turned on.")
+    SoftButton("See RAM per app", Modifier.fillMaxWidth(), icon = Icons.Rounded.List) { perApp() }
   }
 }
 

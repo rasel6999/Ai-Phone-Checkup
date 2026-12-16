@@ -29,6 +29,8 @@ dependencyResolutionManagement {
       }
     }
     mavenCentral()
+    // LibADB (in-app Wireless debugging for per-app RAM) and its SPAKE2 helper live on JitPack.
+    maven("https://jitpack.io") { content { includeGroupAndSubgroups("com.github.MuntashirAkon") } }
   }
 }
 
