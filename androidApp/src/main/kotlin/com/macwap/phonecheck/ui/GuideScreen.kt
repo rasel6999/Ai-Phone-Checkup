@@ -177,7 +177,12 @@ fun GuideScreen(go: (Screen) -> Unit, back: () -> Unit) {
             }
             Text(howTo(id), fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(14.dp))
-            MainButton("Start this test", icon = Icons.Rounded.PlayArrow) { go(screenFor(id)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              MainButton("Start this test", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow) { go(screenFor(id)) }
+              Spacer(Modifier.size(10.dp))
+              ApproveButton(listOf(id), 52)
+            }
+            Text("Tap the tick if you already checked it yourself.", color = Palette.Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(8.dp))
             SoftButton("Skip for now", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight) { Guide.skip() }
           }

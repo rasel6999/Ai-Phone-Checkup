@@ -177,7 +177,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
       Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ActionTile("Report", Icons.Rounded.QrCode2, Tint.Identity, Modifier.weight(1f)) { go(Screen.REPORT) }
         ActionTile("AI helper", Icons.Rounded.AutoAwesome, Tint.Ai, Modifier.weight(1f)) { go(Screen.AI) }
-        ActionTile("History", Icons.Rounded.History, Tint.Other, Modifier.weight(1f)) { go(Screen.HISTORY) }
+        ActionTile("One by one", Icons.Rounded.TouchApp, Tint.Other, Modifier.weight(1f)) { if (Guide.queue.isEmpty()) Guide.start(); go(Screen.GUIDE) }
       }
     }
 
@@ -256,7 +256,11 @@ private fun StepRow(s: QuickStep) {
     }
     when {
       s.state == StepState.RUN -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Blue)
-      s.pending -> Text("Pending", color = Palette.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+      s.pending -> Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Pending", color = Palette.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(8.dp))
+        ApproveButton(stepIds(s.key), 28) { s.pending = false; s.status = com.macwap.phonecheck.check.Status.PASS; s.detail = "Approved by hand" }
+      }
       s.status != null -> Icon(s.status!!.icon(), null, tint = s.status!!.color(), modifier = Modifier.size(20.dp))
       s.state == StepState.DONE -> Icon(Icons.Rounded.Info, null, tint = Palette.Sub, modifier = Modifier.size(20.dp))
       else -> Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.Line))
@@ -309,4 +313,21 @@ fun NavLine(title: String, sub: String, icon: ImageVector, tint: Color, divider:
     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Palette.Sub)
   }
   if (divider) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(Palette.Line))
+}
+
+
+/** The report lines each quick check step fills. */
+fun stepIds(key: String): List<CheckId> = when (key) {
+  "identity" -> listOf(CheckId.IDENTITY)
+  "software" -> listOf(CheckId.SOFTWARE)
+  "hardware" -> listOf(CheckId.HARDWARE)
+  "settings" -> listOf(CheckId.SETTINGS)
+  "battery" -> listOf(CheckId.BATTERY)
+  "network" -> listOf(CheckId.CONNECTIVITY)
+  "sensors" -> listOf(CheckId.SENSORS)
+  "vibration" -> listOf(CheckId.VIBRATION)
+  "speaker" -> listOf(CheckId.SPEAKER, CheckId.MIC)
+  "earpiece" -> listOf(CheckId.EARPIECE)
+  "gps" -> listOf(CheckId.LOCATION)
+  else -> emptyList()
 }

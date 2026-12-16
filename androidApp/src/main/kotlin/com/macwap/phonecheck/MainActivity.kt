@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.macwap.phonecheck
 
 import android.os.Bundle
@@ -16,6 +18,24 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
+import com.macwap.phonecheck.ui.AppsScreen
+import com.macwap.phonecheck.ui.PixelFixScreen
+import com.macwap.phonecheck.ui.ToolsScreen
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -41,7 +61,7 @@ import com.macwap.phonecheck.ui.ReferenceScreen
 import com.macwap.phonecheck.ui.ReportScreen
 import com.macwap.phonecheck.ui.SoundScreen
 
-enum class Screen { WELCOME, HOME, GUIDE, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE }
+enum class Screen { WELCOME, HOME, GUIDE, IDENTITY, DISPLAY, BATTERY, SOUND, MORE, DETAILS, REPORT, AI, HISTORY, REFERENCE, TOOLS, APPS, PIXEL_FIX }
 
 /** Volume and media keys go to whichever test is listening. */
 object KeyBus {
@@ -90,7 +110,10 @@ private fun App(activity: MainActivity) {
   val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
   BackHandler(enabled = stack.size > 1) { back() }
 
-  Box(Modifier.fillMaxSize().background(Palette.Bg)) {
+  val top = stack.last()
+  val showBar = tabs.any { it.first == top }
+  Column(Modifier.fillMaxSize().background(Palette.Bg)) {
+  Box(Modifier.weight(1f).then(if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
     AnimatedContent(
       targetState = stack.last(),
       transitionSpec = {
@@ -114,7 +137,39 @@ private fun App(activity: MainActivity) {
         Screen.AI -> AiScreen(back)
         Screen.HISTORY -> HistoryScreen(back)
         Screen.REFERENCE -> ReferenceScreen(back)
+        Screen.TOOLS -> ToolsScreen(go)
+        Screen.APPS -> AppsScreen(back)
+        Screen.PIXEL_FIX -> PixelFixScreen(activity, back)
       }
+    }
+  }
+  if (showBar) BottomBar(top) { t -> stack.clear(); stack.add(Screen.HOME); if (t != Screen.HOME) stack.add(t) }
+  }
+}
+
+private val tabs = listOf(
+  Triple(Screen.HOME, "Check", Icons.Rounded.VerifiedUser),
+  Triple(Screen.TOOLS, "Tools", Icons.Rounded.Build),
+  Triple(Screen.HISTORY, "History", Icons.Rounded.History),
+  Triple(Screen.AI, "AI", Icons.Rounded.AutoAwesome),
+)
+
+/** The bottom menu. Shown on the four main pages only, so tests keep the whole screen. */
+@Composable
+private fun BottomBar(current: Screen, onTab: (Screen) -> Unit) {
+  NavigationBar(containerColor = Palette.Card, tonalElevation = 0.dp) {
+    tabs.forEach { (screen, label, icon) ->
+      NavigationBarItem(
+        selected = current == screen,
+        onClick = { onTab(screen) },
+        icon = { Icon(icon, label) },
+        label = { Text(label) },
+        colors = NavigationBarItemDefaults.colors(
+          selectedIconColor = Palette.Blue, selectedTextColor = Palette.Blue,
+          indicatorColor = Palette.Blue.copy(alpha = 0.16f),
+          unselectedIconColor = Palette.Sub, unselectedTextColor = Palette.Sub,
+        ),
+      )
     }
   }
 }

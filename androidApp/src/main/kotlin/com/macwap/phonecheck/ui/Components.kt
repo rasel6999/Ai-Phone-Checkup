@@ -1,5 +1,7 @@
 package com.macwap.phonecheck.ui
 
+import androidx.compose.material.icons.rounded.Done
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -119,6 +121,7 @@ fun ResultRow(id: CheckId, item: CheckItem? = Session.results[id]) {
       Spacer(Modifier.width(12.dp))
       Text(id.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
       StatusChip(item?.status)
+      if (item?.status != Status.PASS) { Spacer(Modifier.width(6.dp)); ApproveButton(listOf(id)) }
     }
     if (item != null) Column(Modifier.padding(start = 48.dp)) {
       Text(item.summary, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = Palette.Sub,
@@ -186,4 +189,28 @@ fun ButtonRow(content: @Composable RowScope.() -> Unit) {
 @Composable
 fun Note(text: String) {
   Text(text, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+}
+
+
+/** Marks tests as OK by hand, for when the person checked it themselves. Keeps the earlier finding in the details. */
+fun approve(ids: List<CheckId>) {
+  ids.forEach { id ->
+    val old = Session.results[id]
+    Session.put(
+      id, Status.PASS, "Approved by hand",
+      listOfNotNull(old?.let { "Before approval: ${it.status.label}, ${it.summary}" }) + (old?.details ?: emptyList()),
+    )
+  }
+}
+
+/** Small round tick button. */
+@Composable
+fun ApproveButton(ids: List<CheckId>, size: Int = 30, onDone: () -> Unit = {}) {
+  Box(
+    Modifier.size(size.dp).clip(RoundedCornerShape(50)).background(Palette.Green.copy(alpha = 0.16f))
+      .clickable { approve(ids); onDone() },
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(androidx.compose.material.icons.Icons.Rounded.Done, "Approve", tint = Palette.Green, modifier = Modifier.size((size * 0.6f).dp))
+  }
 }
