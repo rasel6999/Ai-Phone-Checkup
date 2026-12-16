@@ -60,8 +60,31 @@ object Session {
   fun put(id: CheckId, status: Status, summary: String, details: List<String> = emptyList()) =
     put(CheckItem(id, status, summary, details))
 
+  /** Summary text of a result the person approved by hand. */
+  const val MANUAL_OK = "Approved by hand"
+  private val beforeApproval = mutableMapOf<CheckId, CheckItem?>()
+
+  fun isManual(id: CheckId): Boolean = results[id]?.summary == MANUAL_OK
+
+  /** Marks a test OK by hand and remembers what it was, so a double tap can undo it. */
+  fun approve(id: CheckId) {
+    val old = results[id]
+    if (old?.summary == MANUAL_OK) return
+    beforeApproval[id] = old
+    put(CheckItem(id, Status.PASS, MANUAL_OK,
+      listOfNotNull(old?.let { "Before approval: ${it.status.label}, ${it.summary}" }) + (old?.details ?: emptyList())))
+  }
+
+  /** Takes a hand approval back: the earlier result returns, or the test goes back to not run. */
+  fun undoApprove(id: CheckId) {
+    if (!isManual(id)) return
+    val old = beforeApproval.remove(id)
+    if (old == null) results.remove(id) else results[id] = old
+  }
+
   fun clear() {
     results.clear()
+    beforeApproval.clear()
     autoIds.clear()
     imei = ""
     startedAt = System.currentTimeMillis()

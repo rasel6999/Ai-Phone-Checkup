@@ -173,7 +173,7 @@ fun GuideScreen(go: (Screen) -> Unit, back: () -> Unit) {
                 Text(id.title, style = MaterialTheme.typography.titleLarge)
                 Text(id.group, color = Palette.Sub, fontSize = 13.sp)
               }
-              Session.results[id]?.let { StatusChip(it.status) }
+              Session.results[id]?.let { StatusChip(it.status, Session.isManual(id)) }
             }
             Text(howTo(id), fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(14.dp))

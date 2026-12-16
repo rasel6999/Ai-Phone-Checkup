@@ -5,6 +5,8 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,32 +101,38 @@ fun Status.icon(): ImageVector = when (this) {
 }
 
 @Composable
-fun StatusChip(status: Status?) {
-  val text = status?.label ?: "Not run"
-  val c = status?.color() ?: Palette.Sub
+fun StatusChip(status: Status?, manual: Boolean = false) {
+  val text = if (manual) "Manual OK" else status?.label ?: "Not run"
+  val c = if (manual) Palette.Green else status?.color() ?: Palette.Sub
   Row(
     Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.14f)).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (status != null) { Icon(status.icon(), null, tint = c, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
+    if (manual) { Icon(Icons.Rounded.Done, null, tint = c, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
+    else if (status != null) { Icon(status.icon(), null, tint = c, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
     Text(text, color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
   }
 }
 
 /** A result line: title, status, summary, details that open on tap. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ResultRow(id: CheckId, item: CheckItem? = Session.results[id]) {
   var open by remember { mutableStateOf(false) }
-  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = item != null) { open = !open }.padding(vertical = 8.dp)) {
+  val manual = item?.summary == Session.MANUAL_OK
+  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(
+    enabled = item != null,
+    onDoubleClick = if (manual) ({ Session.undoApprove(id) }) else null,
+  ) { open = !open }.padding(vertical = 8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       IconTile(id.icon(), id.tint(), 36)
       Spacer(Modifier.width(12.dp))
       Text(id.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-      StatusChip(item?.status)
+      StatusChip(item?.status, manual)
       if (item?.status != Status.PASS) { Spacer(Modifier.width(6.dp)); ApproveButton(listOf(id)) }
     }
     if (item != null) Column(Modifier.padding(start = 48.dp)) {
-      Text(item.summary, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = Palette.Sub,
+      Text(if (manual) "Approved by hand · double tap to undo" else item.summary, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = if (manual) Palette.Green else Palette.Sub,
         modifier = Modifier.padding(top = 4.dp), maxLines = if (open) 10 else 2, overflow = TextOverflow.Ellipsis)
       if (open) item.details.forEach {
         Text("• $it", style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
@@ -193,15 +201,7 @@ fun Note(text: String) {
 
 
 /** Marks tests as OK by hand, for when the person checked it themselves. Keeps the earlier finding in the details. */
-fun approve(ids: List<CheckId>) {
-  ids.forEach { id ->
-    val old = Session.results[id]
-    Session.put(
-      id, Status.PASS, "Approved by hand",
-      listOfNotNull(old?.let { "Before approval: ${it.status.label}, ${it.summary}" }) + (old?.details ?: emptyList()),
-    )
-  }
-}
+fun approve(ids: List<CheckId>) { ids.forEach { Session.approve(it) } }
 
 /** Small round tick button. */
 @Composable

@@ -1,5 +1,7 @@
 package com.macwap.phonecheck.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -246,12 +248,20 @@ private fun NowTesting(s: QuickStep) {
 @Composable
 private fun StepRow(s: QuickStep) {
   val alpha by animateFloatAsState(if (s.state == StepState.WAIT) 0.45f else 1f, tween(400), label = "alpha")
-  Row(Modifier.fillMaxWidth().alpha(alpha).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+  val manual = s.detail == com.macwap.phonecheck.check.Session.MANUAL_OK
+  val undo = Modifier.pointerInput(manual) {
+    if (manual) detectTapGestures(onDoubleTap = {
+      stepIds(s.key).forEach { com.macwap.phonecheck.check.Session.undoApprove(it) }
+      s.status = null; s.pending = true; s.detail = "Pending: not confirmed automatically, test it by hand"
+    })
+  }
+  Row(Modifier.fillMaxWidth().alpha(alpha).then(undo).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     IconTile(stepIcon(s.key), s.status?.color() ?: if (s.state == StepState.RUN || s.pending) Palette.Blue else Palette.Sub, 32)
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
       Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
       AnimatedVisibility(s.state == StepState.DONE && s.detail.isNotEmpty(), enter = fadeIn() + expandVertically()) {
-        Text(s.detail, color = Palette.Sub, fontSize = 12.sp, maxLines = 2)
+        if (manual) Text("Approved by hand · double tap to undo", color = Palette.Green, fontSize = 12.sp, maxLines = 2)
+        else Text(s.detail, color = Palette.Sub, fontSize = 12.sp, maxLines = 2)
       }
     }
     when {
@@ -259,8 +269,9 @@ private fun StepRow(s: QuickStep) {
       s.pending -> Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Pending", color = Palette.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(8.dp))
-        ApproveButton(stepIds(s.key), 28) { s.pending = false; s.status = com.macwap.phonecheck.check.Status.PASS; s.detail = "Approved by hand" }
+        ApproveButton(stepIds(s.key), 28) { s.pending = false; s.status = com.macwap.phonecheck.check.Status.PASS; s.detail = com.macwap.phonecheck.check.Session.MANUAL_OK }
       }
+      manual -> Text("Manual OK", color = Palette.Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
       s.status != null -> Icon(s.status!!.icon(), null, tint = s.status!!.color(), modifier = Modifier.size(20.dp))
       s.state == StepState.DONE -> Icon(Icons.Rounded.Info, null, tint = Palette.Sub, modifier = Modifier.size(20.dp))
       else -> Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.Line))

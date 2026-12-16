@@ -49,7 +49,7 @@ object Report {
       items.filter { it.status == Status.FAIL || it.status == Status.WARN }.forEach {
         appendLine("[${mark(it.status)}] ${it.id.title}: ${it.summary.take(70)}")
       }
-      val ok = items.filter { it.status == Status.PASS }.joinToString(", ") { it.id.title }
+      val ok = items.filter { it.status == Status.PASS }.joinToString(", ") { it.id.title + if (it.summary == Session.MANUAL_OK) " (manual)" else "" }
       if (ok.isNotEmpty()) appendLine("[OK] $ok")
       if (shop.isNotBlank()) appendLine("Checked by $shop")
       append("Software check only: 'likely' means a hint, not proof.")
